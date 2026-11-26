@@ -96,13 +96,13 @@ import atexit
 import os
 import re
 import sys
+import pathlib
 from uuid import uuid4
+import shutil
 
 import grass.script as grass
 from grass.pygrass.modules import Module, ParallelModuleQueue
 from grass.pygrass.utils import get_lib_path
-import shutil
-
 
 # initialize global vars
 rm_vectors = []
@@ -111,18 +111,35 @@ orig_region = None
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmv in rm_vectors:
-        if grass.find_file(name=rmv, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmv, **kwargs)
+    """Remove temporary data and directories"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmv in rm_vectors:
+            if grass.find_file(name=rmv, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmv,
+                    **kwargs,
+                )
     for rmdir in rm_dirs:
-        if os.path.isdir(rmdir):
+        if pathlib.Path(rmdir).is_dir():
             shutil.rmtree(rmdir)
     reset_region(orig_region)
 
 
 def patch_tiles(inp, change_merged, change_diss):
+    """Merge the change maps of several tiles and dissolve objects at tile borders
+    Args:
+        inp (list): list with the names of the vector maps of the tiles
+        change_merged (str): the name of the intermediate vector map with the
+            patched tiles (only created if more than one tile is given)
+        change_diss (str): the name of the output vector map in which the
+            objects are dissolved by the building category (a copy of the
+            single tile if only one is given)
+    Return:
+        None, the result is written to the vector map given by change_diss
+    """
     # get outputs from mapsets and merge (minimize edge effects)
     if len(inp) > 1:
         # merge outputs from tiles and add table
@@ -167,11 +184,27 @@ def patch_tiles(inp, change_merged, change_diss):
         )
     else:
         grass.run_command(
-            "g.copy", vector=f"{inp[0]},{change_diss}", quiet=True
+            "g.copy",
+            vector=f"{inp[0]},{change_diss}",
+            quiet=True,
         )
 
 
 def filter_congruent(change_diss, cd_output_i, vec_congr_thr, pid):
+    """Filter congruent tree areas by their overlap with the area in the first time step
+    Args:
+        change_diss (str): the name of the vector map with the congruent
+            (overlapping) areas of both time steps
+        cd_output_i (str): the name of the output vector map
+        vec_congr_thr (float): the minimum overlap in percent of the area in
+            the first time step (area_sqm_t1) required to keep an object
+        pid (int): the process ID, used for the name of the temporary
+            area column
+    Return:
+        rm_vec_columns (list): list with the names of the temporary columns
+            (area_sqm_<pid> and, if present, area_sqm_t1), which can be
+            removed from the output later
+    """
     rm_vec_columns = list()
     # for congruent map
     area_col_overlap = f"area_sqm_{pid}"
@@ -187,7 +220,7 @@ def filter_congruent(change_diss, cd_output_i, vec_congr_thr, pid):
     attr_col = [
         el.split("|")[1]
         for el in list(
-            grass.parse_command("v.info", map=change_diss, flags="c")
+            grass.parse_command("v.info", map=change_diss, flags="c"),
         )
     ]
     area_col_t1 = "area_sqm_t1"
@@ -197,11 +230,13 @@ def filter_congruent(change_diss, cd_output_i, vec_congr_thr, pid):
                 f"No column <{area_col_t1}> contained in vector map "
                 f"{change_diss}. Can not filter congruent areas "
                 f"with <vec_congr_thr={vec_congr_thr}>."
-                "Keeping all overlapping areas."
-            )
+                "Keeping all overlapping areas.",
+            ),
         )
         grass.run_command(
-            "g.rename", vector=f"{change_diss},{cd_output_i}", quiet=True
+            "g.rename",
+            vector=f"{change_diss},{cd_output_i}",
+            quiet=True,
         )
     else:
         rm_vec_columns.append("area_sqm_t1")
@@ -216,8 +251,27 @@ def filter_congruent(change_diss, cd_output_i, vec_congr_thr, pid):
 
 
 def filter_difmaps(
-    change_diss, cd_output_i, vec_diff_min_size, vec_diff_max_fd, pid
+    change_diss,
+    cd_output_i,
+    vec_diff_min_size,
+    vec_diff_max_fd,
+    pid,
 ):
+    """Filter changed areas by size and fractal dimension
+    Args:
+        change_diss (str): the name of the vector map with the changed areas
+        cd_output_i (str): the name of the output vector map
+        vec_diff_min_size (float): the minimum area in square meters; smaller
+            objects are removed
+        vec_diff_max_fd (float): the maximum fractal dimension; objects with
+            a higher value are removed
+        pid (int): the process ID, used for the names of the temporary
+            columns
+    Return:
+        rm_vec_columns (list): list with the names of the temporary columns
+            (area_sqm_<pid> and fractal_d_<pid>), which can be removed from
+            the output later
+    """
     rm_vec_columns = list()
     # for diff maps
     area_col = f"area_sqm_{pid}"
@@ -254,7 +308,8 @@ def filter_difmaps(
 
 
 def main():
-    global rm_vectors, rm_dirs, orig_region
+    """Main function of v.trees.cd"""
+    global orig_region
 
     pid = os.getpid()
 
@@ -276,7 +331,9 @@ def main():
 
     # create grid:
     grid_trees, tiles_list, number_tiles, rm_vectors_grid = create_grid_cd(
-        tile_size, vec_inp_t1, vec_inp_t2
+        tile_size,
+        vec_inp_t1,
+        vec_inp_t2,
     )
     [rm_vectors.append(el) for el in rm_vectors_grid]
 
@@ -307,7 +364,9 @@ def main():
             # Module
             new_mapset = f"tmp_mapset_apply_extraction_{tile}_{uuid4()}"
             mapset_path = os.path.join(
-                gisenv["GISDBASE"], gisenv["LOCATION_NAME"], new_mapset
+                gisenv["GISDBASE"],
+                gisenv["LOCATION_NAME"],
+                new_mapset,
             )
             rm_dirs.append(mapset_path)
             tile_area = f"grid_cell_{tile}_{pid}"
@@ -347,7 +406,7 @@ def main():
                 # exception
                 errmsg = proc.outputs["stderr"].value.strip()
                 grass.fatal(
-                    _(f"\nERROR by processing <{proc.get_bash()}>: {errmsg}")
+                    _(f"\nERROR by processing <{proc.get_bash()}>: {errmsg}"),
                 )
     # print all logs of successfully run modules ordered by module as GRASS
     # message
@@ -384,12 +443,11 @@ def main():
     grass.message(_("Merging output from tiles..."))
     cd_output_all = list()
     areas_count = list()
-    for i in output_dict:
+    for i, inp in output_dict.items():
         change_merged = f"change_merged_{i}_{pid}"
         rm_vectors.append(change_merged)
         change_diss = f"change_diss_{i}_{pid}"
         rm_vectors.append(change_diss)
-        inp = output_dict[i]
         patch_tiles(inp, change_merged, change_diss)
 
         cd_output_i = f"{cd_output}_{i}"
@@ -399,7 +457,10 @@ def main():
         # filter with area and fractal dimension
         if i in output_suffix[0]:
             rm_vec_columns = filter_congruent(
-                change_diss, cd_output_i, vec_congr_thr, pid
+                change_diss,
+                cd_output_i,
+                vec_congr_thr,
+                pid,
             )
         else:
             rm_vec_columns = filter_difmaps(
@@ -423,15 +484,15 @@ def main():
                 "v.info",
                 map=cd_output_i,
                 flags="t",
-            ).areas
+            ).areas,
         )
     grass.message(
         _(
             f"Created output vector maps <{cd_output_all}>.\n"
             f"Amount of congruent trees: {areas_count[0]}.\n"
             f"Amount of (gone) trees in input {vec_inp_t1}: {areas_count[1]}\n"
-            f"Amount of (new) trees in input {vec_inp_t2}: {areas_count[2]}."
-        )
+            f"Amount of (new) trees in input {vec_inp_t2}: {areas_count[2]}.",
+        ),
     )
 
 

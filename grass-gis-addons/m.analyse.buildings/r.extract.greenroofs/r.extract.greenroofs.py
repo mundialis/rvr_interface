@@ -189,11 +189,33 @@ import atexit
 import json
 import os
 import sys
+import pathlib
+import re
+import contextlib
 
 import grass.script as grass
 from grass.pygrass.modules import Module, ParallelModuleQueue
 from grass.pygrass.utils import get_lib_path
-import re
+
+# import module library
+path = get_lib_path(
+    modname="m.analyse.buildings",
+    libname="analyse_buildings_lib",
+)
+if path is None:
+    grass.fatal("Unable to find the analyse buildings library directory")
+sys.path.append(path)
+try:
+    from analyse_buildings_lib import (
+        check_addon,
+        create_grid,
+        get_percentile,
+        set_nprocs,
+        test_memory,
+        verify_mapsets,
+    )
+except Exception:
+    grass.fatal("m.analyse.buildings library is not installed")
 
 # initialize global vars
 rm_rasters = []
@@ -207,41 +229,70 @@ r_mapcalc_cmd = "r.mapcalc"
 
 
 def try_remove_mask():
+    """Remove an active raster MASK if one exists
+    Checks whether a MASK is present in the current mapset and removes it
+    with r.mask. Errors during removal are ignored.
+    Args:
+        None
+    Return:
+        None
+    """
     if grass.find_file(name="MASK", element="cell")["file"]:
-        try:
+        with contextlib.suppress(Exception):
             grass.run_command("r.mask", flags="r", quiet=True)
-        except Exception:
-            pass
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmrast in rm_rasters:
-        if grass.find_file(name=rmrast, element="cell")["file"]:
-            grass.run_command("g.remove", type="raster", name=rmrast, **kwargs)
-    for rmv in rm_vectors:
-        if grass.find_file(name=rmv, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmv, **kwargs)
-    for rmgroup in rm_groups:
-        if grass.find_file(name=rmgroup, element="group")["file"]:
-            grass.run_command("g.remove", type="group", name=rmgroup, **kwargs)
-    for rmtable in rm_tables:
-        remove_table_str = f"DROP TABLE IF EXISTS {rmtable}"
-        grass.run_command("db.execute", sql=remove_table_str)
-    try_remove_mask()
-    for rm_mapset in rm_mapsets:
-        gisenv = grass.gisenv()
-        mapset_path = os.path.join(
-            gisenv["GISDBASE"], gisenv["LOCATION_NAME"], rm_mapset
-        )
-        grass.try_rmdir(mapset_path)
-    # reactivate potential old mask
-    if tmp_mask_old:
-        if grass.find_file(name=tmp_mask_old, element="cell")["file"]:
+    """Remove temporary data, mapsets and the raster MASK and restore the old MASK"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmrast in rm_rasters:
+            if grass.find_file(name=rmrast, element="cell")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="raster",
+                    name=rmrast,
+                    **kwargs,
+                )
+        for rmv in rm_vectors:
+            if grass.find_file(name=rmv, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmv,
+                    **kwargs,
+                )
+        for rmgroup in rm_groups:
+            if grass.find_file(name=rmgroup, element="group")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="group",
+                    name=rmgroup,
+                    **kwargs,
+                )
+        for rmtable in rm_tables:
+            remove_table_str = f"DROP TABLE IF EXISTS {rmtable}"
+            grass.run_command("db.execute", sql=remove_table_str)
+        try_remove_mask()
+        for rm_mapset in rm_mapsets:
+            gisenv = grass.gisenv()
+            mapset_path = os.path.join(
+                gisenv["GISDBASE"],
+                gisenv["LOCATION_NAME"],
+                rm_mapset,
+            )
+            grass.try_rmdir(mapset_path)
+        # reactivate potential old mask
+        if (
+            tmp_mask_old
+            and grass.find_file(name=tmp_mask_old, element="cell")["file"]
+        ):
             grass.run_command("r.mask", raster=tmp_mask_old, quiet=True)
             grass.run_command(
-                "g.remove", type="raster", name=tmp_mask_old, **kwargs
+                "g.remove",
+                type="raster",
+                name=tmp_mask_old,
+                **kwargs,
             )
 
 
@@ -299,11 +350,6 @@ def calculate_gb_threshold(green_blue_ratio, fnk_vect, gb_perc):
         fnk_vect (str): Name of FNK vector map
         gb_perc (str of float): Name of GB-ration percentile to select
     """
-    grass.message(_("Calculating GB threshold..."))
-    try:
-        from analyse_buildings_lib import get_percentile
-    except Exception:
-        grass.fatal("m.analyse.buildings library is not installed")
     # rasterizing fnk vector with fnk-codes with green areas
     # (gardens, parks, meadows) (not parallel)
     fnk_rast = f"fnk_rast_{os.getpid()}"
@@ -341,7 +387,6 @@ def create_building_mask(building_outlines, trees):
         building_outlines (str): Name of building vector map
         trees (str): Name of tree vector map
     """
-    global rm_rasters, rm_vectors
     # create MASK
     if trees:
         buildings_clipped = f"buildings_clipped_{os.getpid()}"
@@ -375,27 +420,8 @@ def create_building_mask(building_outlines, trees):
 
 
 def main():
-    global rm_rasters, tmp_mask_old, rm_vectors, rm_groups, rm_tables
-    global mapcalc_tiled_kwargs, r_mapcalc_cmd, rm_mapsets
-
-    path = get_lib_path(
-        modname="m.analyse.buildings",
-        libname="analyse_buildings_lib",
-    )
-    if path is None:
-        grass.fatal("Unable to find the analyse buildings library directory")
-    sys.path.append(path)
-    try:
-        from analyse_buildings_lib import (
-            check_addon,
-            create_grid,
-            get_percentile,
-            set_nprocs,
-            test_memory,
-            verify_mapsets,
-        )
-    except Exception:
-        grass.fatal("m.analyse.buildings library is not installed")
+    """Main function of r.extrac.greenroofs"""
+    global tmp_mask_old, mapcalc_tiled_kwargs, r_mapcalc_cmd
 
     ndsm = options["ndsm"]
     ndvi = options["ndvi"]
@@ -433,7 +459,9 @@ def main():
     if grass.find_file(name="MASK", element="cell")["file"]:
         tmp_mask_old = f"tmp_mask_old_{os.getpid()}"
         grass.run_command(
-            "g.rename", raster=f"MASK,{tmp_mask_old}", quiet=True
+            "g.rename",
+            raster=f"MASK,{tmp_mask_old}",
+            quiet=True,
         )
 
     # calculate auxiliary datasets
@@ -448,8 +476,8 @@ def main():
         if not options["fnk_column"] or not options["fnk"]:
             grass.fatal(
                 _(
-                    "If <gb_perc> is used <fnk> and <fnk_column> have to be set."
-                )
+                    "If <gb_perc> is used <fnk> and <fnk_column> have to be set.",
+                ),
             )
         gb_perc = options["gb_perc"]
         gb_thresh = calculate_gb_threshold(green_blue_ratio, fnk_vect, gb_perc)
@@ -458,8 +486,8 @@ def main():
     else:
         grass.fatal(
             _(
-                "The parameter <used_thresh> has to be <gb_thresh> or <gb_perc>!"
-            )
+                "The parameter <used_thresh> has to be <gb_thresh> or <gb_perc>!",
+            ),
         )
 
     # Creating tiles
@@ -545,7 +573,7 @@ def main():
                 # exception
                 errmsg = proc.outputs["stderr"].value.strip()
                 grass.fatal(
-                    _(f"\nERROR by processing <{proc.get_bash()}>: {errmsg}")
+                    _(f"\nERROR by processing <{proc.get_bash()}>: {errmsg}"),
                 )
     # print all logs of successfully run modules ordered by module as GRASS
     # message
@@ -561,7 +589,8 @@ def main():
         stdout_msg = proc.outputs["stdout"].value.strip()
         if "r.extract.greenroofs.worker skipped" not in stdout_msg:
             out_veg = re.search(
-                r"Output vector created <(.*?)>.", stdout_msg
+                r"Output vector created <(.*?)>.",
+                stdout_msg,
             ).groups()[0]
             out_veg_vectors.append(out_veg)
             out_regex = (
@@ -569,8 +598,7 @@ def main():
                 r"r.extract.greenroofs.worker output."
             )
             output = re.search(out_regex, stdout_msg).groups()[0]
-            for item in json.loads(output):
-                res_list.append(item)
+            res_list.extend(json.loads(output))
 
     # verify that switching back to original mapset worked
     verify_mapsets(start_cur_mapset)

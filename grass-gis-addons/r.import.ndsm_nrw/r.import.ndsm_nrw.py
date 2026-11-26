@@ -72,8 +72,9 @@
 # %end
 
 import atexit
-import psutil
 import os
+import pathlib
+import psutil
 import grass.script as grass
 
 # initialize global vars
@@ -82,14 +83,25 @@ old_region = None
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmrast in rm_rasters:
-        if grass.find_file(name=rmrast, element="cell")["file"]:
-            grass.run_command("g.remove", type="raster", name=rmrast, **kwargs)
-    if old_region:
-        grass.run_command("g.region", region=old_region)
-        grass.run_command("g.remove", type="region", name=old_region, **kwargs)
+    """Remove temporary data and restore the original region"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmrast in rm_rasters:
+            if grass.find_file(name=rmrast, element="cell")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="raster",
+                    name=rmrast,
+                    **kwargs,
+                )
+        if old_region:
+            grass.run_command("g.region", region=old_region)
+            grass.run_command(
+                "g.remove",
+                type="region",
+                name=old_region,
+                **kwargs,
+            )
 
 
 def freeRAM(unit, percent=100):
@@ -99,58 +111,60 @@ def freeRAM(unit, percent=100):
         percent(int): number of percent which should be used of the free RAM
                       default 100%
     Returns:
-        memory_MB_percent/memory_GB_percent(int): percent of the free RAM in
+        memory_mb_percent/memory_gb_percent(int): percent of the free RAM in
                                                   MB or GB
 
     """
     # use psutil cause of alpine busybox free version for RAM/SWAP usage
     mem_available = psutil.virtual_memory().available
     swap_free = psutil.swap_memory().free
-    memory_GB = (mem_available + swap_free) / 1024.0**3
-    memory_MB = (mem_available + swap_free) / 1024.0**2
+    memory_mb = (mem_available + swap_free) / 1024.0**3
+    memory_mb = (mem_available + swap_free) / 1024.0**2
 
-    if unit == "MB":
-        memory_MB_percent = memory_MB * percent / 100.0
-        return int(round(memory_MB_percent))
-    elif unit == "GB":
-        memory_GB_percent = memory_GB * percent / 100.0
-        return int(round(memory_GB_percent))
-    else:
-        grass.fatal("Memory unit <%s> not supported" % unit)
+    if unit in {"MB", "GB"}:
+        memory_mb_percent = memory_mb * percent / 100.0
+        return round(memory_mb_percent)
+    grass.fatal(f"Memory unit <{unit}> not supported")
+    return None
 
 
 def test_memory():
+    """Check the requested memory against the available RAM and cap it if necessary
+    Reads the memory option and compares it with the free RAM (determined
+    with freeRAM). If less RAM is available than requested, a warning is
+    issued and the memory option is set to the available RAM.
+    """
     # check memory
     memory = int(options["memory"])
     free_ram = freeRAM("MB", 100)
     if free_ram < memory:
         grass.warning(
-            "Using %d MB but only %d MB RAM available." % (memory, free_ram)
+            f"Using {memory} MB but only {free_ram:.0f} MB RAM available.",
         )
         options["memory"] = free_ram
-        grass.warning("Set used memory to %d MB." % (options["memory"]))
+        grass.warning(f"Set used memory to {free_ram:.0f} MB.")
 
 
 def main():
-    global rm_rasters, old_region
+    """Main function of r.import.ndsm_nrw"""
+    global old_region
     dsm = options["dsm"]
     dtm = options["dtm"]
-    if not dtm:
-        if not grass.find_program("r.import.dtm_nrw", "--help"):
-            grass.fatal(
-                _(
-                    "The 'r.import.dtm_nrw' module was not found"
-                    ", install it first:\ng.extension "
-                    "r.import.dtm_nrw url=path/to/addon"
-                )
-            )
+    if not dtm and not grass.find_program("r.import.dtm_nrw", "--help"):
+        grass.fatal(
+            _(
+                "The 'r.import.dtm_nrw' module was not found"
+                ", install it first:\ng.extension "
+                "r.import.dtm_nrw url=path/to/addon",
+            ),
+        )
 
     # save old region
-    old_region = "saved_region_1_{}".format(os.getpid())
+    old_region = f"saved_region_1_{os.getpid()}"
     grass.run_command("g.region", save=old_region)
     grass.message(_("Filling NoData areas in DSM..."))
     grass.run_command("g.region", align=dsm)
-    dsm_nullsfilled = "dsm_nullsfilled_{}".format(os.getpid())
+    dsm_nullsfilled = f"dsm_nullsfilled_{os.getpid()}"
     rm_rasters.append(dsm_nullsfilled)
     test_memory()
     grass.run_command(
@@ -164,7 +178,7 @@ def main():
     # downloading and importing DTM
     if not dtm:
         grass.message(_("Retrieving NRW DTM1 data..."))
-        tmp_dtm_1 = "tmp_dtm_1_{}".format(os.getpid())
+        tmp_dtm_1 = f"tmp_dtm_1_{os.getpid()}"
         rm_rasters.append(tmp_dtm_1)
         kwargs_dtm = {"output": tmp_dtm_1}
         if options["directory"]:
@@ -180,7 +194,7 @@ def main():
     if options["output_dtm"]:
         dtm_resampled = options["output_dtm"]
     else:
-        dtm_resampled = "tmp_dtm_1_resampled_{}".format(os.getpid())
+        dtm_resampled = f"tmp_dtm_1_resampled_{os.getpid()}"
         rm_rasters.append(dtm_resampled)
     grass.run_command(
         "r.resamp.interp",
@@ -191,18 +205,16 @@ def main():
     )
     # calculate first version of ndsm
     grass.message(_("nDSM creation..."))
-    ndsm_raw = "ndsm_raw_{}".format(os.getpid())
+    ndsm_raw = f"ndsm_raw_{os.getpid()}"
     rm_rasters.append(ndsm_raw)
     grass.run_command(
         "r.mapcalc",
-        expression="{} = float({} - {})".format(
-            ndsm_raw, dsm_nullsfilled, dtm_resampled
-        ),
+        expression=f"{ndsm_raw} = float({dsm_nullsfilled} - {dtm_resampled})",
         quiet=True,
     )
     # resample ndsm to match original region
     grass.run_command("g.region", region=old_region, quiet=True)
-    ndsm_resampled_tmp = "ndsm_resampled_tmp_{}".format(os.getpid())
+    ndsm_resampled_tmp = f"ndsm_resampled_tmp_{os.getpid()}"
     rm_rasters.append(ndsm_resampled_tmp)
     grass.run_command(
         "r.resamp.interp",
@@ -213,13 +225,11 @@ def main():
     )
     grass.run_command(
         "r.mapcalc",
-        expression="{} = float({})".format(
-            options["output_ndsm"], ndsm_resampled_tmp
-        ),
+        expression=f"{options['output_ndsm']} = float({ndsm_resampled_tmp})",
         quiet=True,
     )
     grass.message(
-        _("Created nDSM raster map <{}>").format(options["output_ndsm"])
+        _("Created nDSM raster map <{}>").format(options["output_ndsm"]),
     )
 
 

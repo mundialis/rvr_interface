@@ -45,13 +45,14 @@
 # %end
 
 import atexit
-import psutil
 import os
-from pyproj import Transformer
+import pathlib
 import gzip
 from itertools import product
-import requests
 import shutil
+from pyproj import Transformer
+import requests
+import psutil
 from tqdm import tqdm
 import grass.script as grass
 
@@ -70,8 +71,7 @@ dtm_res = 1
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+    """Remove temporary data, location, files and folders and restore the original region"""
     if TGTGISRC:
         os.environ["GISRC"] = str(TGTGISRC)
     # remove temp location
@@ -79,26 +79,43 @@ def cleanup():
         grass.try_rmdir(os.path.join(GISDBASE, TMPLOC))
     if SRCGISRC:
         grass.try_remove(SRCGISRC)
-    for rmv in rm_vectors:
-        if grass.find_file(name=rmv, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmv, **kwargs)
-    for rmrast in rm_rasters:
-        if grass.find_file(name=rmrast, element="cell")["file"]:
-            grass.run_command("g.remove", type="raster", name=rmrast, **kwargs)
-    if old_region:
-        grass.run_command("g.region", region=old_region)
-        grass.run_command("g.remove", type="region", name=old_region, **kwargs)
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmv in rm_vectors:
+            if grass.find_file(name=rmv, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmv,
+                    **kwargs,
+                )
+        for rmrast in rm_rasters:
+            if grass.find_file(name=rmrast, element="cell")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="raster",
+                    name=rmrast,
+                    **kwargs,
+                )
+        if old_region:
+            grass.run_command("g.region", region=old_region)
+            grass.run_command(
+                "g.remove",
+                type="region",
+                name=old_region,
+                **kwargs,
+            )
     for rmfile in rm_files:
         try:
-            os.remove(rmfile)
+            pathlib.Path(rmfile).unlink()
         except Exception as e:
-            grass.warning(_("Cannot remove file <%s>: %s" % (rmfile, e)))
+            grass.warning(_(f"Cannot remove file <{rmfile}>: {e}"))
     for folder in rm_folders:
-        if os.path.isdir(folder):
+        if pathlib.Path(folder).is_dir():
             try:
                 shutil.rmtree(folder)
             except Exception as e:
-                grass.warning(_("Cannot remove dir <%s>: %s" % (folder, e)))
+                grass.warning(_(f"Cannot remove dir <{folder}>: {e}"))
 
 
 def freeRAM(unit, percent=100):
@@ -115,40 +132,70 @@ def freeRAM(unit, percent=100):
     # use psutil cause of alpine busybox free version for RAM/SWAP usage
     mem_available = psutil.virtual_memory().available
     swap_free = psutil.swap_memory().free
-    memory_GB = (mem_available + swap_free) / 1024.0**3
-    memory_MB = (mem_available + swap_free) / 1024.0**2
+    memory_gb = (mem_available + swap_free) / 1024.0**3
+    memory_mb = (mem_available + swap_free) / 1024.0**2
 
     if unit == "MB":
-        memory_MB_percent = memory_MB * percent / 100.0
-        return int(round(memory_MB_percent))
-    elif unit == "GB":
-        memory_GB_percent = memory_GB * percent / 100.0
-        return int(round(memory_GB_percent))
-    else:
-        grass.fatal("Memory unit <%s> not supported" % unit)
+        memory_mb_percent = memory_mb * percent / 100.0
+        return round(memory_mb_percent)
+    if unit == "GB":
+        memory_gb_percent = memory_gb * percent / 100.0
+        return round(memory_gb_percent)
+    grass.fatal(f"Memory unit <{unit}> not supported")
+    return None
 
 
 def test_memory():
+    """Check the requested memory against the available RAM and cap it if necessary
+    Reads the memory option and compares it with the free RAM (determined
+    with freeRAM). If less RAM is available than requested, a warning is
+    issued and the memory option is set to the available RAM.
+    """
     # check memory
     memory = int(options["memory"])
     free_ram = freeRAM("MB", 100)
     if free_ram < memory:
         grass.warning(
-            "Using %d MB but only %d MB RAM available." % (memory, free_ram)
+            f"Using {memory} MB but only {free_ram:.0f} MB RAM available.",
         )
         options["memory"] = free_ram
-        grass.warning("Set used memory to %d MB." % (options["memory"]))
+        grass.warning(f"Set used memory to {free_ram:.0f} MB.")
 
 
 def transform_coord(x, y, from_epsg, to_epsg):
+    """Transform a coordinate from one coordinate reference system to another
+    Args:
+        x (float): the x coordinate (easting or longitude) in the source
+            reference system
+        y (float): the y coordinate (northing or latitude) in the source
+            reference system
+        from_epsg (int or str): the EPSG code of the source reference system
+        to_epsg (int or str): the EPSG code of the target reference system
+    Return:
+        coordinates (tuple): tuple with the transformed x and y coordinates
+            (float)
+    """
     transformer = Transformer.from_crs(
-        "epsg:%s" % from_epsg, "epsg:%s" % to_epsg, always_xy=True
+        f"epsg:{from_epsg}",
+        f"epsg:{to_epsg}",
+        always_xy=True,
     )
-    transformed = transformer.transform(x, y)
-    return (transformed[0], transformed[1])
+    return transformer.transform(x, y)
 
 
 def get_required_tiles():
+    """Determine the names of the 1 x 1 km DTM tiles that cover the current region
+    Reads the current computational region and, if the location is not in
+    EPSG:25832 (ETRS89 / UTM zone 32N), transforms its lower left and upper
+    right corner to EPSG:25832. The tiles are named after their lower left
+    corner in kilometers, e.g. dgm1_32_<easting km>_<northing km>_1_nw.xyz.gz.
+    Args:
+        None, the region and projection are read from the current GRASS
+        location and region
+    Return:
+        required_tiles (list): list with the file names (str) of all tiles
+            that intersect the region
+    """
     # tiles are of 1 * 1 km size
     # the tilename is defined by the lower left corner
     region_dict = grass.parse_command("g.region", flags="g")
@@ -158,10 +205,7 @@ def get_required_tiles():
     east_raw = region_dict["e"]
     # get projection of current location
     proj = grass.parse_command("g.proj", flags="g")
-    if "epsg" in proj:
-        epsg = proj["epsg"]
-    else:
-        epsg = proj["srid"].split("EPSG:")[1]
+    epsg = proj["epsg"] if "epsg" in proj else proj["srid"].split("EPSG:")[1]
     if epsg == "25832":
         north = north_raw
         south = south_raw
@@ -174,39 +218,54 @@ def get_required_tiles():
         upperright = transform_coord(east_raw, north_raw, epsg, "25832")
 
     required_ns_tiles = list(
-        range(int(lowerleft[1] / 1000), int(upperright[1] / 1000) + 1, 1)
+        range(int(lowerleft[1] / 1000), int(upperright[1] / 1000) + 1, 1),
     )
     required_ew_tiles = list(
-        range(int(lowerleft[0] / 1000), int(upperright[0] / 1000) + 1, 1)
+        range(int(lowerleft[0] / 1000), int(upperright[0] / 1000) + 1, 1),
     )
     required_tiles_raw = list(product(required_ew_tiles, required_ns_tiles))
     required_tiles = []
     for tile in required_tiles_raw:
-        tilename = "dgm1_32_{}_{}_1_nw.xyz.gz".format(tile[0], tile[1])
+        tilename = f"dgm1_32_{tile[0]}_{tile[1]}_1_nw.xyz.gz"
         required_tiles.append(tilename)
     return required_tiles
 
 
 def createTMPlocation(epsg=4326):
+    """Create a temporary location with the given EPSG code and switch to it
+    Creates a temporary GISRC file (SRCGISRC) and a temporary location named
+    temp_import_location_<pid> (TMPLOC) in GISDBASE with g.proj, then sets the
+    GISRC environment variable so that the following GRASS commands run in the
+    new location. The projection of the new location is checked afterwards.
+    The location and the GISRC file are removed in cleanup().
+    Args:
+        epsg (int): the EPSG code of the temporary location. Default is 4326
+    Return:
+        None, the global variables TMPLOC and SRCGISRC are set and the
+        environment variable GISRC points to the temporary location
+    """
     global TMPLOC, SRCGISRC
     SRCGISRC = grass.tempfile()
     TMPLOC = "temp_import_location_" + str(os.getpid())
-    f = open(SRCGISRC, "w")
-    f.write("MAPSET: PERMANENT\n")
-    f.write("GISDBASE: %s\n" % GISDBASE)
-    f.write("LOCATION_NAME: %s\n" % TMPLOC)
-    f.write("GUI: text\n")
-    f.close()
+    with pathlib.Path(SRCGISRC).open("w", encoding="utf-8") as f:
+        f.write("MAPSET: PERMANENT\n")
+        f.write(f"GISDBASE: {GISDBASE}\n")
+        f.write(f"LOCATION_NAME: {TMPLOC}\n")
+        f.write("GUI: text\n")
 
     proj_test = grass.parse_command("g.proj", flags="g")
     if "epsg" in proj_test:
         epsg_arg = {"epsg": epsg}
     else:
-        epsg_arg = {"srid": "EPSG:{}".format(epsg)}
+        epsg_arg = {"srid": f"EPSG:{epsg}"}
     # create temp location from input without import
     grass.verbose(_("Creating temporary location with EPSG:%d...") % epsg)
     grass.run_command(
-        "g.proj", flags="c", location=TMPLOC, quiet=True, **epsg_arg
+        "g.proj",
+        flags="c",
+        location=TMPLOC,
+        quiet=True,
+        **epsg_arg,
     )
 
     # switch to temp location
@@ -221,8 +280,18 @@ def createTMPlocation(epsg=4326):
 
 
 def get_actual_location():
+    """Get the current location and mapset and save the GISRC and GISDBASE
+    Reads the current GRASS environment and stores the GRASS database
+    directory in GISDBASE and the path of the current GISRC file in TGTGISRC,
+    so that cleanup() can switch back to the original environment after work
+    in a temporary location.
+    Args:
+        None
+    Return:
+        tgtloc (str): the name of the current location
+        tgtmapset (str): the name of the current mapset
+    """
     global TGTGISRC, GISDBASE
-    # get actual location, mapset, ...
     grassenv = grass.gisenv()
     tgtloc = grassenv["LOCATION_NAME"]
     tgtmapset = grassenv["MAPSET"]
@@ -232,14 +301,15 @@ def get_actual_location():
 
 
 def main():
-    global rm_rasters, rm_vectors, old_region, rm_folders, rm_files
+    """Main function of r.import.dtm_nrw"""
+    global old_region
     # save old region
-    old_region = "saved_region_{}".format(os.getpid())
+    old_region = f"saved_region_{os.getpid()}"
     grass.run_command("g.region", save=old_region)
     if options["directory"]:
         download_dir = options["directory"]
-        if not os.path.isdir(download_dir):
-            os.makedirs(download_dir)
+        if not pathlib.Path(download_dir).is_dir():
+            pathlib.Path(download_dir).mkdir(parents=True)
     else:
         download_dir = grass.tempdir()
         rm_folders.append(download_dir)
@@ -259,36 +329,34 @@ def main():
             grass.warning(
                 _(
                     "Tile {} is not available. The region is"
-                    " probably partially outside of NRW."
-                ).format(tile)
+                    " probably partially outside of NRW.",
+                ).format(tile),
             )
         else:
             dl_urls.append((tile, dl_url))
             dl_target = os.path.join(download_dir, tile)
             rm_files.append(dl_target)
             try:
-                with open(dl_target, "wb") as f:
+                with pathlib.Path(dl_target).open("wb", encoding="utf-8") as f:
                     f.write(response.content)
                 local_paths.append((tile, dl_target))
             except Exception as e:
                 grass.fatal(
                     _("There was a problem downloading {}: {}").format(
-                        dl_url, e
-                    )
+                        dl_url,
+                        e,
+                    ),
                 )
     if len(dl_urls) == 0:
         grass.fatal(_("No valid tiles found."))
     # create temp import location if the current location is not 25832
     # save current region as vector
-    region_vect = "tmp_region_vect_{}".format(os.getpid())
+    region_vect = f"tmp_region_vect_{os.getpid()}"
     rm_vectors.append(region_vect)
     grass.run_command("v.in.region", output=region_vect, quiet=True)
     # get projection of current location
     proj = grass.parse_command("g.proj", flags="g")
-    if "epsg" in proj:
-        epsg = proj["epsg"]
-    else:
-        epsg = proj["srid"].split("EPSG:")[1]
+    epsg = proj["epsg"] if "epsg" in proj else proj["srid"].split("EPSG:")[1]
     reproject = False
     if epsg != "25832":
         reproject = True
@@ -308,8 +376,7 @@ def main():
     grass.message(_("\nImporting data..."))
     for path_tuple in local_paths:
         path = path_tuple[1]
-        basename_tmp = os.path.basename(path)
-        basename = os.path.splitext(basename_tmp)[0].split(".xyz")[0]
+        basename = pathlib.Path(path).stem.split(".xyz")[0]
         raster_maps.append(basename)
         rm_rasters.append(basename)
         with gzip.open(path, "rb") as file:
@@ -331,30 +398,47 @@ def main():
         dtm_res_h = dtm_res / 2.0
         north = (
             float(
-                [item for item in arglist if "n=" in item][0].replace("n=", "")
+                next(item for item in arglist if "n=" in item).replace(
+                    "n=",
+                    "",
+                ),
             )
             + dtm_res_h
         )
         south = (
             float(
-                [item for item in arglist if "s=" in item][0].replace("s=", "")
+                next(item for item in arglist if "s=" in item).replace(
+                    "s=",
+                    "",
+                ),
             )
             - dtm_res_h
         )
         west = (
             float(
-                [item for item in arglist if "w=" in item][0].replace("w=", "")
+                next(item for item in arglist if "w=" in item).replace(
+                    "w=",
+                    "",
+                ),
             )
             - dtm_res_h
         )
         east = (
             float(
-                [item for item in arglist if "e=" in item][0].replace("e=", "")
+                next(item for item in arglist if "e=" in item).replace(
+                    "e=",
+                    "",
+                ),
             )
             + dtm_res_h
         )
         grass.run_command(
-            "g.region", n=north, s=south, w=west, e=east, res=dtm_res
+            "g.region",
+            n=north,
+            s=south,
+            w=west,
+            e=east,
+            res=dtm_res,
         )
         import_proc = grass.feed_command(
             "r.in.xyz",
@@ -380,11 +464,14 @@ def main():
     grass.run_command("g.region", vector=region_vect, res=1, quiet=True)
     if len(raster_maps) > 1:
         grass.run_command(
-            "r.patch", input=",".join(raster_maps), output=options["output"]
+            "r.patch",
+            input=",".join(raster_maps),
+            output=options["output"],
         )
     else:
         grass.run_command(
-            "g.rename", raster=f"{raster_maps[0]},{options['output']}"
+            "g.rename",
+            raster=f"{raster_maps[0]},{options['output']}",
         )
     if reproject is True:
         test_memory()
@@ -404,7 +491,7 @@ def main():
         )
 
     grass.message(
-        _("Created output dtm raster map <{}>").format(options["output"])
+        _("Created output dtm raster map <{}>").format(options["output"]),
     )
 
 

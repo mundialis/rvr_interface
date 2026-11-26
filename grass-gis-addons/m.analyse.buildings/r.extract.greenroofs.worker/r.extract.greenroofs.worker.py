@@ -149,9 +149,24 @@ import atexit
 import json
 import os
 import sys
+import pathlib
+import contextlib
 
 import grass.script as grass
 from grass.pygrass.utils import get_lib_path
+
+# import module library
+path = get_lib_path(
+    modname="m.analyse.buildings",
+    libname="analyse_buildings_lib",
+)
+if path is None:
+    grass.fatal("Unable to find the analyse buildings library directory")
+sys.path.append(path)
+try:
+    from analyse_buildings_lib import switch_to_new_mapset
+except Exception:
+    grass.fatal("m.analyse.buildings library is not installed")
 
 # initialize global vars
 rm_rasters = []
@@ -166,22 +181,39 @@ ndsm_thresh = 2
 
 
 def try_remove_mask():
+    """Remove an active raster MASK if one exists
+    Checks whether a MASK is present in the current mapset and removes it
+    with r.mask. Errors during removal are ignored.
+    Args:
+        None
+    Return:
+        None
+    """
     if grass.find_file(name="MASK", element="cell")["file"]:
-        try:
+        with contextlib.suppress(Exception):
             grass.run_command("r.mask", flags="r", quiet=True)
-        except Exception:
-            pass
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmrast in rm_rasters:
-        if grass.find_file(name=rmrast, element="cell")["file"]:
-            grass.run_command("g.remove", type="raster", name=rmrast, **kwargs)
-    for rmv in rm_vectors:
-        if grass.find_file(name=rmv, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmv, **kwargs)
+    """Remove temporary data and the raster MASK"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmrast in rm_rasters:
+            if grass.find_file(name=rmrast, element="cell")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="raster",
+                    name=rmrast,
+                    **kwargs,
+                )
+        for rmv in rm_vectors:
+            if grass.find_file(name=rmv, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmv,
+                    **kwargs,
+                )
     try_remove_mask()
 
 
@@ -202,19 +234,7 @@ def prepare_buildings_of_area(area, building_rast, building_vect):
 
 
 def main():
-    global rm_rasters, rm_vectors, rm_groups
-
-    path = get_lib_path(
-        modname="m.analyse.buildings",
-        libname="analyse_buildings_lib",
-    )
-    if path is None:
-        grass.fatal("Unable to find the analyse buildings library directory")
-    sys.path.append(path)
-    try:
-        from analyse_buildings_lib import switch_to_new_mapset
-    except Exception:
-        grass.fatal("m.analyse.buildings library is not installed")
+    """Main Function of r.extract.greenroofs.worker"""
 
     # switch to another mapset for parallel processing
     new_mapset = options["new_mapset"]
@@ -364,14 +384,16 @@ def main():
     grass.run_command("r.mapcalc", expression=extract_exp, quiet=True)
 
     pot_veg_rast_range = grass.parse_command(
-        "r.info", map=pot_veg_rast, flags="r"
+        "r.info",
+        map=pot_veg_rast,
+        flags="r",
     )
     if pot_veg_rast_range["min"] == pot_veg_rast_range["max"] == "NULL":
         print(
             f"r.extract.greenroofs.worker skipped for buildings in tile {num}:"
-            " No potential vegetation areas found."
+            " No potential vegetation areas found.",
         )
-        return
+        return None
 
     # vectorize segments
     segments_vect = f"segments_vect_{num}"
@@ -421,14 +443,14 @@ def main():
             "v.info",
             flags="t",
             map=pot_veg_areas,
-        )["centroids"]
+        )["centroids"],
     )
     if int(num_veg_areas) == 0:
         print(
             f"r.extract.greenroofs.worker skipped for buildings in tile {num}:"
-            " No large enough potential vegetation areas found."
+            " No large enough potential vegetation areas found.",
         )
-        return
+        return None
 
     # calculate ndsm average for the final potential vegetation objects
     method = "percentile"
@@ -524,8 +546,11 @@ def main():
     )
     table = list(
         grass.parse_command(
-            "v.db.select", map=pot_veg_areas, columns=col_str, flags="c"
-        ).keys()
+            "v.db.select",
+            map=pot_veg_areas,
+            columns=col_str,
+            flags="c",
+        ).keys(),
     )
 
     trees = flags["t"]
@@ -553,21 +578,19 @@ def main():
                 "seg_size": seg_size,
                 "bu_rest_size": bu_rest_size,
             }
-            if trees:
+            if (
+                trees
+                or seg_size / (seg_size + bu_rest_size) >= prop_thresh
+                or veg_ndsm_stat - bu_ndsm_stat <= diff_thresh
+            ):
                 building_dicts.append(building_dict)
-            else:
-                if seg_size / (seg_size + bu_rest_size) >= prop_thresh:
-                    building_dicts.append(building_dict)
-                else:
-                    if veg_ndsm_stat - bu_ndsm_stat <= diff_thresh:
-                        building_dicts.append(building_dict)
 
     # check proportion of total vegetation area per building (not individual
     # vegetation elements)
     res_list = []
     veg_list = []
     unique_bu_cats = list(
-        set([item["building_cat"] for item in building_dicts])
+        set([item["building_cat"] for item in building_dicts]),
     )
     for building_cat in unique_bu_cats:
         unique_segs = [
@@ -581,7 +604,7 @@ def main():
         proportion = total_veg_size / (bu_rest_size + total_veg_size) * 100
         if proportion >= min_veg_proportion:
             res_list.append(
-                {"building_cat": building_cat, "proportion": proportion}
+                {"building_cat": building_cat, "proportion": proportion},
             )
             veg_list.extend(seg_cats)
 
@@ -599,7 +622,7 @@ def main():
     else:
         print(
             f"r.extract.greenroofs.worker skipped for buildings of tile {num}:"
-            " All potential vegetation areas removed."
+            " All potential vegetation areas removed.",
         )
 
     if len(res_list) > 0:
@@ -609,7 +632,7 @@ def main():
     else:
         print(
             f"r.extract.greenroofs.worker skipped for buildings of tile {num}:"
-            " All potential vegetation areas removed."
+            " All potential vegetation areas removed.",
         )
 
     # set GISRC to original gisrc and delete newgisrc

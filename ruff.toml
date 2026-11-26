@@ -18,11 +18,15 @@ lint.ignore = [
     "E501",     # line-too-long
     "F821",     # undefined-name
     "ANN201",   # missing-return-type-undocumented-public-function
+    "ANN202",   # missing return type annotation for private function `decorator`
     "ANN206",   # missing-return-type-class-method
     "ANN001",   # missing-type-function-argument
+    "ANN002",   # missing type annotation for `*args`
+    "ANN003",   # missing type annotation for `**kwargs`
     "S113",     # Probable use of `requests` call without timeout
     "S323",     # (within r.dop.import.worker.rp.py) Python allows using an insecure context via the `_create_unverified_context` that reverts to the previous behavior that does not validate certificates or perform hostname checks.
     "S310",     # suspicious-url-open-usage
+    "S608",     # possible SQL injection vector through string-based query construction
     "B909",     # loop-iteration-mutation
     "A002",     # builtin-argument-shadowing
     "EXE001",   # shebang-not-executable
@@ -37,6 +41,7 @@ lint.ignore = [
     "PLR1730",  # if-stmt-min-max
     "PLR2004",  # Magic value used in comparison
     "PLR6201",  # literal-membership
+    "PLW0603",  # using the global statement to update <variable> is discouraged
     "D100",     # undocumented-public-module
     "D205",     # blank-line-after-summary
     "INT001",   # f-string-in-get-text-func-call
@@ -45,6 +50,7 @@ lint.ignore = [
     "PTH119",   # os-path-basename
     "PTH118",   # os-path-join
     "PTH120",   # os-path-dirname
+    "PTH207",   # Replace `glob`with `Path.glob` or `Path.rglob`
     "D401",     # non-imperative-mood
     "RUF012",   # mutable-class-default
     "I001",     # unsorted-imports
@@ -59,6 +65,9 @@ lint.ignore = [
     "D200",     # fits-on-one-line
     "D213",     # multi-line-summary-second-line
     "PTH208",   # Use `pathlib.Path.iterdir()` instead
+    "N802",     # Function name should be lowercase
+    "N816",     # Variable in global scope should not be mixedCase
+    "FBT002",   # Boolean default positional argument in function definition
 ]
 
 [lint.per-file-ignores]

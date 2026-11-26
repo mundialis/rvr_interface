@@ -93,8 +93,23 @@
 import atexit
 import os
 import sys
+import pathlib
 import grass.script as grass
 from grass.pygrass.utils import get_lib_path
+
+# import module library
+path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
+if path is None:
+    grass.fatal("Unable to find the analyse trees library directory")
+sys.path.append(path)
+try:
+    from analyse_trees_lib import (
+        compute_ndvi_neighbors,
+        set_nprocs,
+        test_memory,
+    )
+except Exception:
+    grass.fatal("m.analyse.trees library is not installed")
 
 # initialize global vars
 rm_rasters = []
@@ -104,18 +119,40 @@ PID = os.getpid()
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmrast in rm_rasters:
-        if grass.find_file(name=rmrast, element="cell")["file"]:
-            grass.run_command("g.remove", type="raster", name=rmrast, **kwargs)
-    for rmv in rm_vectors:
-        if grass.find_file(name=rmv, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmv, **kwargs)
+    """Remove temporary data and the temporary region"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmrast in rm_rasters:
+            if grass.find_file(name=rmrast, element="cell")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="raster",
+                    name=rmrast,
+                    **kwargs,
+                )
+        for rmv in rm_vectors:
+            if grass.find_file(name=rmv, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmv,
+                    **kwargs,
+                )
     grass.del_temp_region()
 
 
-def get_percentiles(rast, percentiles=list(range(1, 100, 1))):
+def get_percentiles(rast, percentiles=None):
+    """Compute percentile values of a raster map using r.quantile
+    Args:
+        rast (str): the name of the raster map
+        percentiles (list): list with the percentiles to compute, by default
+            the percentiles 1 to 99 in steps of 1
+    Return:
+        percentile values (dict): dictionary with the percentiles as keys and
+            the corresponding raster values as values (both float)
+    """
+    if percentiles is None:
+        percentiles = list(range(1, 100, 1))
     perc_out = grass.parse_command(
         "r.quantile",
         input=rast,
@@ -126,26 +163,16 @@ def get_percentiles(rast, percentiles=list(range(1, 100, 1))):
 
 
 def main():
-    global rm_rasters, tmp_mask_old, rm_vectors
-
-    path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
-    if path is None:
-        grass.fatal("Unable to find the analyse trees library directory")
-    sys.path.append(path)
-    try:
-        from analyse_trees_lib import (
-            compute_ndvi_neighbors,
-            set_nprocs,
-            test_memory,
-        )
-    except Exception:
-        grass.fatal("m.analyse.trees library is not installed")
+    """Main function of r.trees.thresholds"""
+    global tmp_mask_old
 
     grass.message(_("Preparing input data..."))
     if grass.find_file(name="MASK", element="cell")["file"]:
         tmp_mask_old = f"tmp_mask_old_{PID}"
         grass.run_command(
-            "g.rename", raster=f"MASK,{tmp_mask_old}", quiet=True
+            "g.rename",
+            raster=f"MASK,{tmp_mask_old}",
+            quiet=True,
         )
 
     vect_map = options["forest"]
@@ -172,7 +199,7 @@ def main():
     if forest_column:
         forest = f"foest_{PID}"
         forest_where = " or ".join(
-            [f"{forest_column}='{val}'" for val in forest_values]
+            [f"{forest_column}='{val}'" for val in forest_values],
         )
         rm_vectors.append(forest)
         grass.run_command(
@@ -199,7 +226,7 @@ def main():
     min_perc = ndsm_perc - ndsm_perc_step
     max_perc = ndsm_perc + ndsm_perc_step
     percs = [
-        min_perc if min_perc > 0 else 0,
+        max(0, min_perc),
         ndsm_perc,
         ndsm_perc + 1,
         max_perc,
@@ -207,7 +234,10 @@ def main():
 
     # get threshold for NDVI
     ndvi_neighbors = compute_ndvi_neighbors(
-        ndvi, nprocs, memory_max100mb, rm_rasters
+        ndvi,
+        nprocs,
+        memory_max100mb,
+        rm_rasters,
     )
     ndvi_percentiles = get_percentiles(ndvi_neighbors, percs)
     ndvi_min = ndvi_percentiles[min_perc]
@@ -222,7 +252,7 @@ def main():
     max_perc_nir = ndsm_perc + 2 * ndsm_perc_step
     ndsm_perc_nir = ndsm_perc + 1 * ndsm_perc_step
     percs_nir = [
-        min_perc_nir if min_perc_nir > 0 else 0,
+        max(0, min_perc_nir),
         ndsm_perc_nir,
         ndsm_perc_nir + 1,
         max_perc_nir,
@@ -236,12 +266,12 @@ def main():
     ) / 2.0
     nir_max = nir_percentiles[max_perc_nir]
     sys.stdout.write(
-        f"Proposal for NDVI threshold in the range of [{ndvi_min}, {ndvi_max}]; e.g.:\n"
+        f"Proposal for NDVI threshold in the range of [{ndvi_min}, {ndvi_max}]; e.g.:\n",
     )
     sys.stdout.write(f"<NDVI_THRES={ndvi_val}>\n")
     sys.stdout.write("Proposal for NIR threshold:\n")
     sys.stdout.write(
-        f"Proposal for NIR threshold in the range of [{nir_min}, {nir_max}]; e.g.:\n"
+        f"Proposal for NIR threshold in the range of [{nir_min}, {nir_max}]; e.g.:\n",
     )
     sys.stdout.write(f"<NIR_THRES={nir_val}>\n")
 

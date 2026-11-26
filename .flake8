@@ -24,7 +24,7 @@ per-file-ignores =
   ./grass-gis-addons/m.analyse.trees/v.trees.cd.worker/v.trees.cd.worker.py: E501,F821
   ./grass-gis-addons/m.analyse.trees/v.trees.cd/v.trees.cd.py: E501,F821
   ./grass-gis-addons/m.analyse.trees/v.trees.param.worker/v.trees.param.worker.py: E501,F821
-  ./grass-gis-addons/m.analyse.trees/v.trees.param/v.trees.param.py: E501,F821
+  ./grass-gis-addons/m.analyse.trees/v.trees.param/v.trees.param.py: E501,F821, E203
   ./grass-gis-addons/m.analyse.trees/v.trees.species/v.trees.species.py: E501,F821
   ./grass-gis-addons/m.import.rvr/m.import.rvr.py: E501,F821
   ./grass-gis-addons/r.import.dtm_nrw/r.import.dtm_nrw.py: E501,F821

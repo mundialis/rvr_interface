@@ -94,8 +94,26 @@
 import atexit
 import os
 import sys
+import pathlib
 import grass.script as grass
 from grass.pygrass.utils import get_lib_path
+
+# import module library
+
+
+path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
+if path is None:
+    grass.fatal("Unable to find the analyse trees library directory")
+sys.path.append(path)
+try:
+    from analyse_trees_lib import (
+        calculate_nd,
+        reset_region,
+        set_nprocs,
+        test_memory,
+    )
+except Exception:
+    grass.fatal("analyse_trees_lib missing.")
 
 # initialize global vars
 rm_rasters = []
@@ -167,54 +185,45 @@ GROUP_INP
 
 
 def cleanup():
-    try:
-        from analyse_trees_lib import reset_region
-    except Exception:
-        grass.fatal("analyse_trees_lib missing.")
-    nulldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nulldev}
-    for rmrast in rm_rasters:
-        if grass.find_file(name=rmrast, element="cell")["file"]:
-            grass.run_command("g.remove", type="raster", name=rmrast, **kwargs)
-    trees = options["treecrowns"]
-    trees_attr = grass.vector_columns(trees).keys()
-    del_cols = list()
-    for rmcol in rm_cols:
-        if rmcol in trees_attr:
-            del_cols.append(rmcol)
-    if len(rm_cols) > 0 and len(del_cols) > 0:
-        grass.run_command(
-            "v.db.dropcolumn",
-            map=trees,
-            columns=del_cols,
-            quiet=True,
-        )
-    if orig_region is not None:
-        reset_region(orig_region)
-    for rmdir in rm_dirs:
-        if os.path.isdir(rmdir):
-            grass.try_rmdir(rmdir)
-    for rmgroup in rm_groups:
-        if grass.find_file(name=rmgroup, element="group")["file"]:
-            grass.run_command("g.remove", type="group", name=rmgroup, **kwargs)
+    """Remove temporary data, temporary columns and restore the original region"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nulldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nulldev}
+        for rmrast in rm_rasters:
+            if grass.find_file(name=rmrast, element="cell")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="raster",
+                    name=rmrast,
+                    **kwargs,
+                )
+        trees = options["treecrowns"]
+        trees_attr = grass.vector_columns(trees).keys()
+        del_cols = [rmcol for rmcol in rm_cols if rmcol in trees_attr]
+        if len(rm_cols) > 0 and len(del_cols) > 0:
+            grass.run_command(
+                "v.db.dropcolumn",
+                map=trees,
+                columns=del_cols,
+                quiet=True,
+            )
+        if orig_region is not None:
+            reset_region(orig_region)
+        for rmdir in rm_dirs:
+            if pathlib.Path(rmdir).is_dir():
+                grass.try_rmdir(rmdir)
+        for rmgroup in rm_groups:
+            if grass.find_file(name=rmgroup, element="group")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="group",
+                    name=rmgroup,
+                    **kwargs,
+                )
 
 
 def main():
-    global rm_rasters, rm_groups, rm_cols, orig_region, rm_dirs
-
-    path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
-    if path is None:
-        grass.fatal("Unable to find the analyse trees library directory")
-    sys.path.append(path)
-    try:
-        from analyse_trees_lib import (
-            calculate_nd,
-            reset_region,
-            set_nprocs,
-            test_memory,
-        )
-    except Exception:
-        grass.fatal("analyse_trees_lib missing.")
+    """Main function of v.trees.species"""
+    global orig_region
 
     treecrowns = options["treecrowns"]
     green = options["green_raster"]
@@ -314,7 +323,7 @@ def main():
     )
     sig_dir = os.path.dirname(sig_file_dest)
     rm_dirs.append(sig_dir)
-    os.makedirs(sig_dir)
+    pathlib.Path(sig_dir).mkdir(parents=True)
     group_inp = (
         f"{ndvi.split('@')[0]} {red.split('@')[0]} {green.split('@')[0]}"
         f" {blue.split('@')[0]} {nir.split('@')[0]} {ndwi.split('@')[0]}"
@@ -324,14 +333,14 @@ def main():
         [
             int(i)
             for i in grass.version()["version"].replace("dev", "0").split(".")
-        ]
+        ],
     )
-    with open(sig_file_dest, "w") as file:
+    with pathlib.Path(sig_file_dest).open("w", encoding="utf-8") as file:
         if g_version >= G_REF_VERSION:
             file.write(SIG_TPL_V2.replace("GROUP_INP", group_inp))
         else:
             group_inp_v1 = " ".join(
-                [inp.split("@")[0] for inp in group_inp.split(" ")]
+                [inp.split("@")[0] for inp in group_inp.split(" ")],
             )
             file.write(SIG_TPL_V1.replace("GROUP_INP", group_inp_v1))
     grass.run_command(
@@ -390,8 +399,8 @@ def main():
     grass.message(
         _(
             "Classifying deciduous and coniferous trees done. Added tree species"
-            " columns: <species> and <speciesINT>."
-        )
+            " columns: <species> and <speciesINT>.",
+        ),
     )
 
 

@@ -96,9 +96,20 @@
 import atexit
 import os
 import sys
+import pathlib
 
 import grass.script as grass
 from grass.pygrass.utils import get_lib_path
+
+# import module library
+path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
+if path is None:
+    grass.fatal("Unable to find the analyse trees library directory.")
+sys.path.append(path)
+try:
+    from analyse_trees_lib import create_grid, set_nprocs, test_memory
+except Exception:
+    grass.fatal("analyse_trees_lib missing.")
 
 
 # initialize global vars
@@ -109,37 +120,47 @@ tmp_mask_old = None
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmrast in rm_rasters:
-        if grass.find_file(name=rmrast, element="cell")["file"]:
-            grass.run_command("g.remove", type="raster", name=rmrast, **kwargs)
-    for rmv in rm_vectors:
-        if grass.find_file(name=rmv, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmv, **kwargs)
-    for rmgroup in rm_groups:
-        if grass.find_file(name=rmgroup, element="group")["file"]:
-            grass.run_command("g.remove", type="group", name=rmgroup, **kwargs)
+    """Remove temporary data, directories and the temporary region"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmrast in rm_rasters:
+            if grass.find_file(name=rmrast, element="cell")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="raster",
+                    name=rmrast,
+                    **kwargs,
+                )
+        for rmv in rm_vectors:
+            if grass.find_file(name=rmv, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmv,
+                    **kwargs,
+                )
+        for rmgroup in rm_groups:
+            if grass.find_file(name=rmgroup, element="group")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="group",
+                    name=rmgroup,
+                    **kwargs,
+                )
     grass.del_temp_region()
 
 
 def main():
-    global rm_rasters, tmp_mask_old, rm_vectors, rm_groups
-
-    path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
-    if path is None:
-        grass.fatal("Unable to find the analyse trees library directory.")
-    sys.path.append(path)
-    try:
-        from analyse_trees_lib import create_grid, set_nprocs, test_memory
-    except Exception:
-        grass.fatal("analyse_trees_lib missing.")
+    """Main function of r.trees.peaks"""
+    global tmp_mask_old
 
     grass.message(_("Preparing input data..."))
     if grass.find_file(name="MASK", element="cell")["file"]:
-        tmp_mask_old = "tmp_mask_old_%s" % os.getpid()
+        tmp_mask_old = f"tmp_mask_old_{os.getpid()}"
         grass.run_command(
-            "g.rename", raster="%s,%s" % ("MASK", tmp_mask_old), quiet=True
+            "g.rename",
+            raster=f"MASK,{tmp_mask_old}",
+            quiet=True,
         )
 
     ndsm = options["ndsm"]
@@ -196,21 +217,26 @@ def main():
 
     ndsm_forms = f"{ndsm.split('@')[0]}_forms"
     grass.run_command(
-        "r.geomorphon", elevation=ndsm_resampled, forms=ndsm_forms, search=7
+        "r.geomorphon",
+        elevation=ndsm_resampled,
+        forms=ndsm_forms,
+        search=7,
     )
     rm_rasters.append(ndsm_forms)
 
     # extract peak (2) + ridge (3)
     trees_peaks_tmp1 = f"{trees_peaks}_tmp1"
     grass.mapcalc(
-        f"{trees_peaks_tmp1} = if({ndsm_forms} == 2 || {ndsm_forms} == 3, 1, null())"
+        f"{trees_peaks_tmp1} = if({ndsm_forms} == 2 || {ndsm_forms} == 3, 1, null())",
     )
     rm_rasters.append(trees_peaks_tmp1)
 
     # r.clump not diagonal
     trees_peaks_tmp2 = f"{trees_peaks}_tmp2"
     grass.run_command(
-        "r.clump", input=trees_peaks_tmp1, output=trees_peaks_tmp2
+        "r.clump",
+        input=trees_peaks_tmp1,
+        output=trees_peaks_tmp2,
     )
     rm_rasters.append(trees_peaks_tmp2)
 
@@ -227,13 +253,13 @@ def main():
 
     # clean up peaks (2) + ridges (3)
     grass.mapcalc(
-        f"{trees_peaks} = if({trees_peaks_tmp3} == 3, null(), {ndsm_forms})"
+        f"{trees_peaks} = if({trees_peaks_tmp3} == 3, null(), {ndsm_forms})",
     )
 
     # clean up clumps
     trees_peaks_tmp4 = f"{trees_peaks}_tmp4"
     grass.mapcalc(
-        f"{trees_peaks_tmp4} = if({trees_peaks_tmp3} == 3, null(), {trees_peaks_tmp2})"
+        f"{trees_peaks_tmp4} = if({trees_peaks_tmp3} == 3, null(), {trees_peaks_tmp2})",
     )
     rm_rasters.append(trees_peaks_tmp4)
 
@@ -286,7 +312,7 @@ def main():
         for i in range(number_tiles):
             j = i + 1
             grass.message(
-                _(f"Cost analysis for tile {j} of {number_tiles}...")
+                _(f"Cost analysis for tile {j} of {number_tiles}..."),
             )
 
             tile_area = tiles_list[i]
@@ -317,23 +343,27 @@ def main():
                     raster=f"trees_costs_tmp_tile_{j},trees_costs_tmp",
                 )
                 grass.run_command(
-                    "g.rename", raster=f"{nearest}_tile_{j},{nearest}"
+                    "g.rename",
+                    raster=f"{nearest}_tile_{j},{nearest}",
                 )
                 rm_rasters.append("trees_costs_tmp")
             else:
                 # rename intermediate result rasters
                 grass.run_command(
-                    "g.rename", raster="trees_costs_tmp,trees_costs_tmp_tmp"
+                    "g.rename",
+                    raster="trees_costs_tmp,trees_costs_tmp_tmp",
                 )
                 grass.run_command(
-                    "g.rename", raster=f"{nearest},{nearest}_tmp"
+                    "g.rename",
+                    raster=f"{nearest},{nearest}_tmp",
                 )
 
                 # patch new tile with current result using the lowest cost
                 # to select the nearest id
                 # this will become slower with increasing tile number
                 grass.run_command(
-                    "g.region", raster=f"{nearest}_tmp,{nearest}_tile_{j}"
+                    "g.region",
+                    raster=f"{nearest}_tmp,{nearest}_tile_{j}",
                 )
                 # shrink region to original region
                 do_shrink = False
@@ -365,7 +395,7 @@ def main():
                     f"{nearest} = if(isnull({nearest}_tmp), {nearest}_tile_{j}, "
                     f"if(isnull({nearest}_tile_{j}), {nearest}_tmp, "
                     f"if(trees_costs_tmp_tmp < trees_costs_tmp_tile_{j}, "
-                    f"{nearest}_tmp, {nearest}_tile_{j})))"
+                    f"{nearest}_tmp, {nearest}_tile_{j})))",
                 )
 
                 # patch accumulated costs
@@ -373,7 +403,7 @@ def main():
                     f"trees_costs_tmp = if(isnull(trees_costs_tmp_tmp), trees_costs_tmp_tile_{j}, "
                     f"if(isnull(trees_costs_tmp_tile_{j}), trees_costs_tmp_tmp, "
                     f"if(trees_costs_tmp_tmp < trees_costs_tmp_tile_{j}, "
-                    f"trees_costs_tmp_tmp, trees_costs_tmp_tile_{j})))"
+                    f"trees_costs_tmp_tmp, trees_costs_tmp_tile_{j})))",
                 )
 
                 # remove very large temporary maps immediately
@@ -406,8 +436,8 @@ def main():
     grass.message(
         _(
             "Created output raster maps with peaks, and ridges, "
-            "with nearest tree ID, and with slope."
-        )
+            "with nearest tree ID, and with slope.",
+        ),
     )
 
 

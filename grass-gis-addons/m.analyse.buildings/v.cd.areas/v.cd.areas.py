@@ -91,13 +91,30 @@ import atexit
 import os
 import re
 import sys
+import pathlib
+import shutil
 from uuid import uuid4
 
 import grass.script as grass
 from grass.pygrass.modules import Module, ParallelModuleQueue
 from grass.pygrass.utils import get_lib_path
-import shutil
 
+# import module library
+path = get_lib_path(
+    modname="m.analyse.buildings",
+    libname="analyse_buildings_lib",
+)
+if path is None:
+    grass.fatal("Unable to find the analyse buildings library directory")
+sys.path.append(path)
+try:
+    from analyse_buildings_lib import (
+        set_nprocs,
+        verify_mapsets,
+        clean_columns,
+    )
+except Exception:
+    grass.fatal("m.analyse.buildings library is not installed")
 
 # initialize global vars
 rm_vectors = []
@@ -105,34 +122,24 @@ rm_dirs = []
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmv in rm_vectors:
-        if grass.find_file(name=rmv, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmv, **kwargs)
+    """Remove temporary vector maps and directories"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmv in rm_vectors:
+            if grass.find_file(name=rmv, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmv,
+                    **kwargs,
+                )
     for rmdir in rm_dirs:
-        if os.path.isdir(rmdir):
+        if pathlib.Path(rmdir).is_dir():
             shutil.rmtree(rmdir)
 
 
 def main():
-    global rm_vectors, rm_dirs
-
-    path = get_lib_path(
-        modname="m.analyse.buildings", libname="analyse_buildings_lib"
-    )
-    if path is None:
-        grass.fatal("Unable to find the analyse buildings library directory")
-    sys.path.append(path)
-    try:
-        from analyse_buildings_lib import (
-            set_nprocs,
-            verify_mapsets,
-            clean_columns,
-        )
-    except Exception:
-        grass.fatal("m.analyse.buildings library is not installed")
-
+    """Main function of v.cd.area.py"""
     bu_input = options["input"]
     bu_ref = options["reference"]
     cd_output = options["output"]
@@ -177,7 +184,10 @@ def main():
         rm_vectors.append(grid)
         grass.run_command("v.in.region", output=grid, quiet=True)
         grass.run_command(
-            "v.db.addtable", map=grid, columns="cat int", quiet=True
+            "v.db.addtable",
+            map=grid,
+            columns="cat int",
+            quiet=True,
         )
     else:
         # set region
@@ -189,7 +199,10 @@ def main():
         grid = f"grid_{os.getpid()}"
         rm_vectors.append(grid)
         grass.run_command(
-            "v.mkgrid", map=grid, box=f"{tile_size},{tile_size}", quiet=True
+            "v.mkgrid",
+            map=grid,
+            box=f"{tile_size},{tile_size}",
+            quiet=True,
         )
 
         # reset region
@@ -233,8 +246,8 @@ def main():
         grass.fatal(
             _(
                 f"The set region is neither overlapping with {bu_input} nor "
-                f"with {bu_ref}. Please define another region."
-            )
+                f"with {bu_ref}. Please define another region.",
+            ),
         )
 
     # create list of tiles
@@ -245,7 +258,7 @@ def main():
             columns="cat",
             flags="c",
             quiet=True,
-        ).keys()
+        ).keys(),
     )
 
     number_tiles = len(tiles_list)
@@ -272,7 +285,9 @@ def main():
             # Module
             new_mapset = f"tmp_mapset_apply_extraction_{tile}_{uuid4()}"
             mapset_path = os.path.join(
-                gisenv["GISDBASE"], gisenv["LOCATION_NAME"], new_mapset
+                gisenv["GISDBASE"],
+                gisenv["LOCATION_NAME"],
+                new_mapset,
             )
             rm_dirs.append(mapset_path)
             tile_output = f"change_{tile}_{os.getpid()}"
@@ -317,7 +332,7 @@ def main():
                 # exception
                 errmsg = proc.outputs["stderr"].value.strip()
                 grass.fatal(
-                    _(f"\nERROR by processing <{proc.get_bash()}>: {errmsg}")
+                    _(f"\nERROR by processing <{proc.get_bash()}>: {errmsg}"),
                 )
     # print all logs of successfully run modules ordered by module as GRASS
     # message
@@ -340,15 +355,18 @@ def main():
             output_list.append(tile_output)
         if flags["q"]:
             area_identified = re.search(
-                r"area identified is: <(.*?)>", msg
+                r"area identified is: <(.*?)>",
+                msg,
             ).groups()[0]
             area_identified_list.append(float(area_identified))
             area_input = re.search(
-                r"area buildings input is: <(.*?)>", msg
+                r"area buildings input is: <(.*?)>",
+                msg,
             ).groups()[0]
             area_input_list.append(float(area_input))
             area_ref = re.search(
-                r"area buildings reference is: <(.*?)>", msg
+                r"area buildings reference is: <(.*?)>",
+                msg,
             ).groups()[0]
             area_ref_list.append(float(area_ref))
 
@@ -375,7 +393,9 @@ def main():
         )
         # add new column with building_cat
         grass.run_command(
-            "v.db.addcolumn", map=change_merged, column="new_cat INTEGER"
+            "v.db.addcolumn",
+            map=change_merged,
+            column="new_cat INTEGER",
         )
 
         grass.run_command(
@@ -408,7 +428,9 @@ def main():
 
     elif len(output_list) == 1:
         grass.run_command(
-            "g.copy", vector=f"{output_list[0]},{change_diss}", quiet=True
+            "g.copy",
+            vector=f"{output_list[0]},{change_diss}",
+            quiet=True,
         )
 
     # filter with area and fractal dimension
@@ -438,7 +460,7 @@ def main():
         "v.db.droprow",
         input=change_diss,
         output=cd_output,
-        where=f"{area_col}<{min_size} OR " f"{fd_col}>{max_fd}",
+        where=f"{area_col}<{min_size} OR {fd_col}>{max_fd}",
         quiet=True,
     )
 
@@ -485,16 +507,16 @@ def main():
 
         # print areas
         grass.message(
-            _(f"The area of the input layer is {round(area_input, 2)} sqm.")
+            _(f"The area of the input layer is {round(area_input, 2)} sqm."),
         )
         grass.message(
-            _(f"The area of the reference layer is {round(area_ref, 2)} sqm.")
+            _(f"The area of the reference layer is {round(area_ref, 2)} sqm."),
         )
         grass.message(
             _(
                 f"The overlapping area of both layers (correctly "
-                f"identified area) is {round(area_identified, 2)} sqm."
-            )
+                f"identified area) is {round(area_identified, 2)} sqm.",
+            ),
         )
 
         # calculate completeness and correctness
@@ -508,8 +530,8 @@ def main():
                 f"Completeness = correctly identified area / total area in "
                 f"reference dataset \n"
                 f"Correctness = correctly identified area / total area in "
-                f"input dataset (e.g. extracted buildings)"
-            )
+                f"input dataset (e.g. extracted buildings)",
+            ),
         )
 
 
