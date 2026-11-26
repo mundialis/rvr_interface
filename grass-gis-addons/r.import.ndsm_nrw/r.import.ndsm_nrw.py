@@ -129,7 +129,8 @@ def freeRAM(unit, percent=100):
 
 
 def test_memory():
-    """Check the requested memory against the available RAM and cap it if necessary
+    """Check the requested memory against the available RAM and cap it if
+    necessary
     Reads the memory option and compares it with the free RAM (determined
     with freeRAM). If less RAM is available than requested, a warning is
     issued and the memory option is set to the available RAM.

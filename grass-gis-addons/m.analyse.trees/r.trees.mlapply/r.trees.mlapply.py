@@ -106,8 +106,8 @@ rm_rasters = []
 rm_vectors = []
 rm_groups = []
 rm_dirs = []
-tmp_mask_old = None
-orig_region = None
+TMP_MASK_OLD = None
+ORIG_REGION = None
 
 
 def cleanup():

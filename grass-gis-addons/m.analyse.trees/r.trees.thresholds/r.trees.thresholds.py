@@ -266,12 +266,14 @@ def main():
     ) / 2.0
     nir_max = nir_percentiles[max_perc_nir]
     sys.stdout.write(
-        f"Proposal for NDVI threshold in the range of [{ndvi_min}, {ndvi_max}]; e.g.:\n",
+        f"Proposal for NDVI threshold in the range of [{ndvi_min}, ",
+        f"{ndvi_max}]; e.g.:\n",
     )
     sys.stdout.write(f"<NDVI_THRES={ndvi_val}>\n")
     sys.stdout.write("Proposal for NIR threshold:\n")
     sys.stdout.write(
-        f"Proposal for NIR threshold in the range of [{nir_min}, {nir_max}]; e.g.:\n",
+        f"Proposal for NIR threshold in the range of [{nir_min}, ",
+        f"{nir_max}]; e.g.:\n",
     )
     sys.stdout.write(f"<NIR_THRES={nir_val}>\n")
 

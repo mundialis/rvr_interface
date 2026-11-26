@@ -184,7 +184,8 @@ def create_grid(tile_size, grid_prefix, area):
 
 
 def get_bins():
-    """Determine the number of bins for quantile computation in the current region
+    """Determine the number of bins for quantile computation in the
+    current region
     Args:
         None
     Return:
@@ -292,7 +293,8 @@ def set_nprocs(nprocs):
         if nprocs > nprocs_real:
             grass.warning(
                 _(
-                    f"Using {nprocs} parallel processes but only {nprocs_real} CPUs available.",
+                    f"Using {nprocs} parallel processes ",
+                    f"but only {nprocs_real} CPUs available.",
                 ),
             )
             nprocs = nprocs_real
@@ -339,7 +341,8 @@ def switch_to_new_mapset(new_mapset):
 
 
 def test_memory(memory_string):
-    """Check the requested memory against the available RAM and cap it if necessary
+    """Check the requested memory against the available RAM and
+    cap it if necessary.
     Args:
         memory_string (str): the requested memory in MB, as given by the
             memory option

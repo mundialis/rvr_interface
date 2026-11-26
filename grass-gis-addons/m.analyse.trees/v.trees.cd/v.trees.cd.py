@@ -129,7 +129,8 @@ def cleanup():
 
 
 def patch_tiles(inp, change_merged, change_diss):
-    """Merge the change maps of several tiles and dissolve objects at tile borders
+    """Merge the change maps of several tiles and dissolve objects at tile
+    borders
     Args:
         inp (list): list with the names of the vector maps of the tiles
         change_merged (str): the name of the intermediate vector map with the
@@ -191,7 +192,8 @@ def patch_tiles(inp, change_merged, change_diss):
 
 
 def filter_congruent(change_diss, cd_output_i, vec_congr_thr, pid):
-    """Filter congruent tree areas by their overlap with the area in the first time step
+    """Filter congruent tree areas by their overlap with the area in the first
+    time step
     Args:
         change_diss (str): the name of the vector map with the congruent
             (overlapping) areas of both time steps

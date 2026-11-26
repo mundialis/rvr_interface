@@ -121,7 +121,8 @@ def switch_to_new_mapset(new_mapset):
 
 
 def test_memory(memory_string):
-    """Check the requested memory against the available RAM and cap it if necessary
+    """Check the requested memory against the available RAM and cap it if
+    necessary
     Args:
         memory_string (str): the requested memory in MB, as given by the
             memory option
@@ -447,7 +448,8 @@ def create_nearest_pixel_ndvi(
     ndvi_neighbors = compute_ndvi_neighbors(ndvi, nprocs, memory, rm_rasters)
 
     grass.mapcalc(
-        f"{output} = if({ndvi_neighbors} < {ndvi_threshold}, null(), {nearest})",
+        f"{output} = if({ndvi_neighbors} < {ndvi_threshold}, null(), ",
+        f"{nearest})",
     )
 
 
@@ -522,7 +524,8 @@ def calculate_nd(band1, band2, output):
     """
     if not grass.find_file(name=output, element="cell")["file"]:
         grass.mapcalc(
-            f"{output} = round(127.5 * (1.0 + float({band1} - {band2}) / float({band1} + {band2})))",
+            f"{output} = round(127.5 * (1.0 + float({band1} - {band2}) / ",
+            f"float({band1} + {band2})))",
         )
     else:
         grass.warning(

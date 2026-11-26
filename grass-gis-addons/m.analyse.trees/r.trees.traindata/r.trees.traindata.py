@@ -307,14 +307,16 @@ def main():
     # removes shadows with high ndvi e.g. on roofs
     # needed
     grass.mapcalc(
-        f"trees_pixel_nir = if({nir} < {nir_threshold}, null(), {nearest_pixel_ndvi})",
+        f"trees_pixel_nir = if({nir} < {nir_threshold}, null(), ",
+        f"{nearest_pixel_ndvi})",
     )
     rm_rasters.append("trees_pixel_nir")
 
     # cut to ndsm: all pixels below 1 meter are not tree crowns
     # needed
     grass.mapcalc(
-        f"trees_pixel_ndsm = if({ndsm} < {ndsm_threshold}, null(), trees_pixel_nir)",
+        f"trees_pixel_ndsm = if({ndsm} < {ndsm_threshold}, null(), ",
+        "trees_pixel_nir)",
     )
     rm_rasters.append("trees_pixel_ndsm")
 
@@ -328,7 +330,8 @@ def main():
 
     # extract peak (2), ridge (3), other (4)
     grass.mapcalc(
-        f"trees_peak_ridge_other = if(isnull({peaks}), 4, if({peaks} == 2 || {peaks} == 3, {peaks}, 4))",
+        f"trees_peak_ridge_other = if(isnull({peaks}), 4, if({peaks} == 2 || ",
+        f"{peaks} == 3, {peaks}, 4))",
     )
     rm_rasters.append("trees_peak_ridge_other")
 
@@ -342,7 +345,8 @@ def main():
     )
     rm_rasters.append("trees_pixel_ndsm_unique_min")
     grass.mapcalc(
-        "trees_pixel_ndsm_unique_filt = if(trees_pixel_ndsm_unique_min > 3, null(), trees_pixel_ndsm_unique)",
+        "trees_pixel_ndsm_unique_filt = if(trees_pixel_ndsm_unique_min > 3, ",
+        "null(), trees_pixel_ndsm_unique)",
     )
     rm_rasters.append("trees_pixel_ndsm_unique_filt")
 
@@ -407,7 +411,8 @@ def main():
     )
     rm_rasters.append("trees_object_ndsmmax")
     grass.mapcalc(
-        f"trees_object_ndsm = if(trees_object_ndsmmax < {ndsm_threshold}, null(), trees_object_all)",
+        f"trees_object_ndsm = if(trees_object_ndsmmax < {ndsm_threshold}, ",
+        "null(), trees_object_all)",
     )
     rm_rasters.append("trees_object_ndsm")
 
@@ -422,7 +427,8 @@ def main():
     )
     rm_rasters.append("trees_object_ndviavg")
     grass.mapcalc(
-        f"trees_object_ndvi = if(trees_object_ndviavg < {ndvi_threshold}, null(), trees_object_all)",
+        f"trees_object_ndvi = if(trees_object_ndviavg < {ndvi_threshold}, ",
+        "null(), trees_object_all)",
     )
     rm_rasters.append("trees_object_ndvi")
 
@@ -453,7 +459,8 @@ def main():
 
     # threshold for slope_p75: 70
     grass.mapcalc(
-        f"trees_object_slope = if(trees_object_slope_p75 < {slopep75_threshold}, null(), trees_object_ndvi)",
+        "trees_object_slope = if(trees_object_slope_p75 < ",
+        f"{slopep75_threshold}, null(), trees_object_ndvi)",
     )
     rm_rasters.append("trees_object_slope")
 
@@ -489,7 +496,8 @@ def main():
     # trees: trees_object_filt_large
     if options["traindata_r"]:
         grass.mapcalc(
-            f"{options['traindata_r']} = if(isnull(trees_object_filt_large), null(), 2)",
+            f"{options['traindata_r']} = if(isnull(trees_object_filt_large), ",
+            "null(), 2)",
         )
         if not options["traindata_v"]:
             rm_vectors.append("trees_object_filt_large")

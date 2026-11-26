@@ -185,7 +185,9 @@ GROUP_INP
 
 
 def cleanup():
-    """Remove temporary data, temporary columns and restore the original region"""
+    """Remove temporary data, temporary columns and restore the original
+    region
+    """
     with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nulldev:
         kwargs = {"flags": "f", "quiet": True, "stderr": nulldev}
         for rmrast in rm_rasters:
@@ -398,8 +400,8 @@ def main():
 
     grass.message(
         _(
-            "Classifying deciduous and coniferous trees done. Added tree species"
-            " columns: <species> and <speciesINT>.",
+            "Classifying deciduous and coniferous trees done. Added tree"
+            " species columns: <species> and <speciesINT>.",
         ),
     )
 

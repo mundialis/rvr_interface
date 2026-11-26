@@ -245,7 +245,8 @@ def crownarea(list_attr, treecrowns):
 
 
 def crowndiameter(list_attr, treecrowns):
-    """Calculate the crown diameter for each tree crown as the diameter of a circle of equal area
+    """Calculate the crown diameter for each tree crown as the diameter of a
+    circle of equal area
     Args:
         list_attr (list): list with the names of the columns that already
             exist in the attribute table of the tree crown map
@@ -604,7 +605,8 @@ def dist_center_to_building(
     buildings,
     distance_buildings,
 ):
-    """Calculate the distance of each tree trunk position to the nearest building
+    """Calculate the distance of each tree trunk position to the nearest
+    building
     Args:
         list_attr (list): list with the names of the columns that already
             exist in the attribute table of the tree crown map

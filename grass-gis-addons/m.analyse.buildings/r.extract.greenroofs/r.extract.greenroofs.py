@@ -243,7 +243,9 @@ def try_remove_mask():
 
 
 def cleanup():
-    """Remove temporary data, mapsets and the raster MASK and restore the old MASK"""
+    """Remove temporary data, mapsets and the raster MASK and restore the
+    old MASK
+    """
     with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
         kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
         for rmrast in rm_rasters:
@@ -476,7 +478,8 @@ def main():
         if not options["fnk_column"] or not options["fnk"]:
             grass.fatal(
                 _(
-                    "If <gb_perc> is used <fnk> and <fnk_column> have to be set.",
+                    "If <gb_perc> is used <fnk> and <fnk_column>",
+                    "have to be set.",
                 ),
             )
         gb_perc = options["gb_perc"]
@@ -486,7 +489,8 @@ def main():
     else:
         grass.fatal(
             _(
-                "The parameter <used_thresh> has to be <gb_thresh> or <gb_perc>!",
+                "The parameter <used_thresh> has to be <gb_thresh> ",
+                "or <gb_perc>!",
             ),
         )
 

@@ -100,7 +100,8 @@ def cleanup():
 
 
 def detect_changes(**kwargs):
-    """Compare an input building map with a reference map and derive the differences
+    """Compare an input building map with a reference map and derive the
+    differences
     Creates a vector map with the symmetrical difference (xor) of the input
     buildings and the reference buildings. If a reference map is given, thin
     gaps in it are closed first by buffering outwards and inwards, duplicate

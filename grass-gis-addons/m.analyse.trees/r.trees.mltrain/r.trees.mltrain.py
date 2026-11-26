@@ -228,9 +228,10 @@ def numsamplecheck(number_samples, rastername):
     if number_samples > raster_samples:
         grass.warning(
             _(
-                f"The chosen number of pixels {number_samples} is exceeding the total number of "
-                f"non-null pixels in the given rastermap {rastername}. "
-                f"The number of pixels will be set to the maximal amount of {raster_samples}.",
+                f"The chosen number of pixels {number_samples} is exceeding",
+                "the total number of non-null pixels in the given rastermap ",
+                f"{rastername}. The number of pixels will be set to the ",
+                f"maximal amount of {raster_samples}.",
             ),
         )
         number_samples = raster_samples
@@ -316,12 +317,14 @@ def main():
     # problem areas with high NDVI like shadows on roofs, solar panels
     # trees_object_filt_large = NULL and nearest_pixel_ndvi != NULL
     grass.mapcalc(
-        f"false_trees = if(isnull({nearest_pixel_ndvi}), null(), if(isnull({trees_basemap}), 1, null()))",
+        f"false_trees = if(isnull({nearest_pixel_ndvi}), null(),",
+        f"if(isnull({trees_basemap}), 1, null()))",
     )
 
     # other areas clearly not trees
     grass.mapcalc(
-        f"notrees = if(isnull({nearest_pixel_ndvi}) && isnull({trees_basemap}), 1, null())",
+        f"notrees = if(isnull({nearest_pixel_ndvi}) ",
+        f"&& isnull({trees_basemap}), 1, null())",
     )
     rm_rasters.append("false_trees")
     rm_rasters.append("notrees")

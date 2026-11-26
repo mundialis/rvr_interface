@@ -174,10 +174,10 @@ rm_vectors = []
 rm_groups = []
 
 # thresholds for roof vegetation extraction
-ndvi_thresh = 100
-rg_thresh = 145
-bn_thresh = 80
-ndsm_thresh = 2
+NDVI_THRESH = 100
+RG_THRESH = 145
+BN_THRESH = 80
+NDSM_THRESH = 2
 
 
 def try_remove_mask():
@@ -366,20 +366,20 @@ def main():
     if segment_flag:
         extract_exp = (
             f"{pot_veg_rast} = if("
-            f"{stat_rasts[ndsm]}>={ndsm_thresh} && "
+            f"{stat_rasts[ndsm]}>={NDSM_THRESH} && "
             f"{stat_rasts[green_blue_ratio]}>={gb_thresh} && "
-            f"{stat_rasts[red_green_ratio]}<={rg_thresh} && "
-            f"{stat_rasts[ndvi]}>={ndvi_thresh} && "
-            f"{stat_rasts[brightness]}>={bn_thresh}, 1, null())"
+            f"{stat_rasts[red_green_ratio]}<={RG_THRESH} && "
+            f"{stat_rasts[ndvi]}>={NDVI_THRESH} && "
+            f"{stat_rasts[brightness]}>={BN_THRESH}, 1, null())"
         )
     else:
         extract_exp = (
             f"{pot_veg_rast} = if("
-            f"{ndsm}>={ndsm_thresh} && "
+            f"{ndsm}>={NDSM_THRESH} && "
             f"{green_blue_ratio}>={gb_thresh} && "
-            f"{red_green_ratio}<={rg_thresh} && "
-            f"{ndvi}>={ndvi_thresh} && "
-            f"{brightness}>={bn_thresh}, 1, null())"
+            f"{red_green_ratio}<={RG_THRESH} && "
+            f"{ndvi}>={NDVI_THRESH} && "
+            f"{brightness}>={BN_THRESH}, 1, null())"
         )
     grass.run_command("r.mapcalc", expression=extract_exp, quiet=True)
 

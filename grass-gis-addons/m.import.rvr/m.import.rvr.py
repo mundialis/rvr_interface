@@ -342,10 +342,11 @@ def decorator_check_grass_data(grass_data_type):
                     grass.warning(
                         _(
                             f"Map <{output_name}> already exists."
-                            "If you want to reimport all existing data use --o "
-                            f"and if you only want to reimport {output_name}, "
-                            "please delete the map first with:\n"
-                            f"<g.remove -rf type={grass_data_type} name={output_name}>",
+                            "If you want to reimport all existing data use --o"
+                            f" and if you only want to reimport {output_name},"
+                            " please delete the map first with:\n"
+                            f"<g.remove -rf type={grass_data_type}",
+                            f"name={output_name}>",
                         ),
                     )
 
@@ -488,7 +489,8 @@ def set_nprocs(nprocs):
         if nprocs > nprocs_real:
             grass.warning(
                 _(
-                    f"Using {nprocs} parallel processes but only {nprocs_real} CPUs available.",
+                    f"Using {nprocs} parallel processes but only ",
+                    f"{nprocs_real} CPUs available.",
                 ),
             )
             nprocs = nprocs_real
@@ -840,7 +842,8 @@ def import_laz(data, output_name, resolutions, study_area=None):
             try:
                 for laz_file in laz_list:
                     name = (
-                        f"{output_name}_{os.path.basename(laz_file).split('.')[0]}"
+                        f"{output_name}_"
+                        f"{os.path.basename(laz_file).split('.')[0]}"
                         f"_{get_res_str(res)}"
                     )
                     new_mapset = f"tmp_mapset_{name}"
@@ -871,7 +874,8 @@ def import_laz(data, output_name, resolutions, study_area=None):
                         errmsg = proc.outputs["stderr"].value.strip()
                         grass.fatal(
                             _(
-                                f"\nERROR by processing <{proc.get_bash()}>: {errmsg}",
+                                "\nERROR by processing ",
+                                f"<{proc.get_bash()}>: {errmsg}",
                             ),
                         )
             # verify that switching the mapset worked
@@ -940,7 +944,8 @@ def import_vector(file, output_name, extent="region", area=None, column=None):
         if column not in v_info_c:
             grass.fatal(
                 _(
-                    f"The required column <{column}> is not in the <{file}> data.",
+                    f"The required column <{column}> is not in the ",
+                    "<{file}> data.",
                 ),
             )
         if v_info_c[column]["type"] != "INTEGER":
@@ -1010,7 +1015,8 @@ def import_buildings_from_opennrw(output_name, area):
     )
     grass.message(
         _(
-            f"The building vector map from Open.NRW <{output_name}> is imported.",
+            f"The building vector map from Open.NRW <{output_name}> is ",
+            "imported.",
         ),
     )
 
@@ -1706,7 +1712,8 @@ def main():
     if flags["c"]:
         grass.message(
             _(
-                "Only the data are checked. For import do not set the '-c' flag.",
+                "Only the data are checked. For import do not set the",
+                " '-c' flag.",
             ),
         )
         sys.exit(0)

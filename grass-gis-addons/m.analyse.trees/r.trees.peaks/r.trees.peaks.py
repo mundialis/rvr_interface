@@ -227,7 +227,8 @@ def main():
     # extract peak (2) + ridge (3)
     trees_peaks_tmp1 = f"{trees_peaks}_tmp1"
     grass.mapcalc(
-        f"{trees_peaks_tmp1} = if({ndsm_forms} == 2 || {ndsm_forms} == 3, 1, null())",
+        f"{trees_peaks_tmp1} = if({ndsm_forms} == 2 || ",
+        f"{ndsm_forms} == 3, 1, null())",
     )
     rm_rasters.append(trees_peaks_tmp1)
 
@@ -259,7 +260,8 @@ def main():
     # clean up clumps
     trees_peaks_tmp4 = f"{trees_peaks}_tmp4"
     grass.mapcalc(
-        f"{trees_peaks_tmp4} = if({trees_peaks_tmp3} == 3, null(), {trees_peaks_tmp2})",
+        f"{trees_peaks_tmp4} = if({trees_peaks_tmp3} == 3, null(), ",
+        f"{trees_peaks_tmp2})",
     )
     rm_rasters.append(trees_peaks_tmp4)
 
@@ -392,17 +394,20 @@ def main():
 
                 # patch id of nearest clump
                 grass.mapcalc(
-                    f"{nearest} = if(isnull({nearest}_tmp), {nearest}_tile_{j}, "
-                    f"if(isnull({nearest}_tile_{j}), {nearest}_tmp, "
-                    f"if(trees_costs_tmp_tmp < trees_costs_tmp_tile_{j}, "
+                    f"{nearest} = if(isnull({nearest}_tmp),",
+                    f"{nearest}_tile_{j}, if(isnull({nearest}_tile_{j}), ",
+                    f"{nearest}_tmp, ",
+                    f"if(trees_costs_tmp_tmp < trees_costs_tmp_tile_{j}, ",
                     f"{nearest}_tmp, {nearest}_tile_{j})))",
                 )
 
                 # patch accumulated costs
                 grass.mapcalc(
-                    f"trees_costs_tmp = if(isnull(trees_costs_tmp_tmp), trees_costs_tmp_tile_{j}, "
-                    f"if(isnull(trees_costs_tmp_tile_{j}), trees_costs_tmp_tmp, "
-                    f"if(trees_costs_tmp_tmp < trees_costs_tmp_tile_{j}, "
+                    "trees_costs_tmp = if(isnull(trees_costs_tmp_tmp),",
+                    f"trees_costs_tmp_tile_{j}, ",
+                    f"if(isnull(trees_costs_tmp_tile_{j}), ",
+                    "trees_costs_tmp_tmp, ",
+                    f"if(trees_costs_tmp_tmp < trees_costs_tmp_tile_{j}, ",
                     f"trees_costs_tmp_tmp, trees_costs_tmp_tile_{j})))",
                 )
 

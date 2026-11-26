@@ -71,7 +71,9 @@ dtm_res = 1
 
 
 def cleanup():
-    """Remove temporary data, location, files and folders and restore the original region"""
+    """Remove temporary data, location, files and folders and restore the
+    original region
+    """
     if TGTGISRC:
         os.environ["GISRC"] = str(TGTGISRC)
     # remove temp location
@@ -146,7 +148,8 @@ def freeRAM(unit, percent=100):
 
 
 def test_memory():
-    """Check the requested memory against the available RAM and cap it if necessary
+    """Check the requested memory against the available RAM and cap it if
+    necessary
     Reads the memory option and compares it with the free RAM (determined
     with freeRAM). If less RAM is available than requested, a warning is
     issued and the memory option is set to the available RAM.
@@ -184,7 +187,8 @@ def transform_coord(x, y, from_epsg, to_epsg):
 
 
 def get_required_tiles():
-    """Determine the names of the 1 x 1 km DTM tiles that cover the current region
+    """Determine the names of the 1 x 1 km DTM tiles that cover the current
+    region
     Reads the current computational region and, if the location is not in
     EPSG:25832 (ETRS89 / UTM zone 32N), transforms its lower left and upper
     right corner to EPSG:25832. The tiles are named after their lower left

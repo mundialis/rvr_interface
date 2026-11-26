@@ -179,7 +179,8 @@ def cleanup():
 
 
 def extract_buildings(**kwargs):
-    """Extract potential buildings from an nDSM and NDVI and save them as vector map
+    """Extract potential buildings from an nDSM and NDVI and save them as
+    vector map
     Potential buildings are identified by an nDSM height above 2 m and a low
     NDVI, excluding land-use classes (FNK) without potential buildings. With
     the segmentation flag (s) the nDSM is transformed and segmented first and
@@ -573,7 +574,8 @@ def main():
     if int(ndsm_stats["n"]) == 0 or int(ndvi_stats["n"]) == 0:
         grass.warning(
             _(
-                f"At least one of {ndsm}, {ndvi} not available in {area}. Skipping...",
+                f"At least one of {ndsm}, {ndvi} not available in {area}.",
+                "Skipping...",
             ),
         )
         # set GISRC to original gisrc and delete newgisrc

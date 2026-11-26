@@ -176,8 +176,8 @@ rm_rasters = []
 rm_vectors = []
 rm_groups = []
 rm_dirs = []
-tmp_mask_old = None
-orig_region = None
+TMP_MASK_OLD = None
+ORIG_REGION = None
 
 
 def cleanup():
@@ -212,22 +212,22 @@ def cleanup():
             if pathlib.Path(rmdir).is_dir():
                 shutil.rmtree(rmdir)
         if (
-            orig_region is not None
-            and grass.find_file(name=orig_region, element="windows")["file"]
+            ORIG_REGION is not None
+            and grass.find_file(name=ORIG_REGION, element="windows")["file"]
         ):
-            grass.run_command("g.region", region=orig_region)
+            grass.run_command("g.region", region=ORIG_REGION)
             grass.run_command(
                 "g.remove",
                 type="region",
-                name=orig_region,
+                name=ORIG_REGION,
                 **kwargs,
             )
     if grass.find_file(name="MASK", element="cell")["file"]:
         with contextlib.suppress(Exception):
             grass.run_command("r.mask", flags="r", quiet=True)
     # reactivate potential old mask
-    if tmp_mask_old:
-        grass.run_command("r.mask", raster=tmp_mask_old, quiet=True)
+    if TMP_MASK_OLD:
+        grass.run_command("r.mask", raster=TMP_MASK_OLD, quiet=True)
 
 
 def main():
@@ -279,7 +279,8 @@ def main():
     else:
         grass.fatal(
             _(
-                "The parameter <used_thresh> has to be <ndvi_thresh> or <ndvi_perc>!",
+                "The parameter <used_thresh> has to be <ndvi_thresh>",
+                "or <ndvi_perc>!",
             ),
         )
 

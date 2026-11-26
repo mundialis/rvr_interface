@@ -136,7 +136,7 @@ except Exception:
     grass.fatal("analyse_trees_lib missing.")
 
 # initialize global vars
-current_region = None
+CURRENT_REGION = None
 mapset_names = []
 subset_names = []
 location_path = None
@@ -201,7 +201,8 @@ def main():
         nprocs_real = mp.cpu_count()
         if nprocs > nprocs_real:
             grass.warning(
-                f"Using {nprocs} parallel processes but only {nprocs_real} CPUs available.",
+                f"Using {nprocs} parallel processes but only {nprocs_real} ",
+                "CPUs available.",
             )
     free_ram = freeRAM("MB", 100)
     if free_ram < memory:
