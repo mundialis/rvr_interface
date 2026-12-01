@@ -8,7 +8,7 @@ on:
 
 jobs:
   lint:
-    uses: mundialis/github-workflows/.github/workflows/linting.yml@hadolint_fail_configurable
+    uses: mundialis/github-workflows/.github/workflows/linting.yml@main
     with:
       VALIDATE_HTML: false
       HADOLINT_FAILURE_THRESHOLD: 'error'
