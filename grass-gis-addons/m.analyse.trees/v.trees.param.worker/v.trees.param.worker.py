@@ -247,6 +247,14 @@ def crownarea(list_attr, treecrowns):
 def crowndiameter(list_attr, treecrowns):
     """Calculate the crown diameter for each tree crown as the diameter of a
     circle of equal area
+    Crown diameter:
+    Crown diameter can be determined in two ways:
+    - once as the diameter of a circle,
+        with the same area as the crown area,
+    - once as the largest extension of the bounding box of the crown area,
+        if this area deviates strongly from a circular shape.
+    NOTE: can be extended with other/additional methods for diameter
+    currently implemented only as diameter of a circle
     Args:
         list_attr (list): list with the names of the columns that already
             exist in the attribute table of the tree crown map
@@ -290,6 +298,10 @@ def crowndiameter(list_attr, treecrowns):
 
 def ndvi_singletree(list_attr, treecrowns, ndvi):
     """Calculate the mean and median NDVI for each tree crown
+    NDVI from color information per single tree:
+    - For each pixel a NDVI value can be calculated from the aerial images.
+    - The NDVI of a single tree results as mean or median value
+        of all pixels of a crown area (zonal statistics).
     Args:
         list_attr (list): list with the names of the columns that already
             exist in the attribute table of the tree crown map
@@ -363,6 +375,14 @@ def ndvi_singletree(list_attr, treecrowns, ndvi):
 
 def crownvolume(list_attr, treecrowns, col_diameter):
     """Calculate the crown volume for each tree crown assuming a spherical shape
+    Crown volume:
+    - Accurate measurement of crown volume requires a true 3D model of the
+        tree crown. Alternatively, a sphere can be assumed as the crown shape
+        and the volume can be calculated using the known diameter.
+    - The crown volume can be calculated slightly differently depending on
+        the tree species (distinguishing deciduous and coniferous trees).
+    NOTE: can be extended to include other methodologies.
+        (e.g. distinction deciduous and coniferous tree).
     Args:
         list_attr (list): list with the names of the columns that already
             exist in the attribute table of the tree crown map
@@ -403,6 +423,14 @@ def crownvolume(list_attr, treecrowns, col_diameter):
 
 def treetrunk(list_attr, treecrowns, name_center_map):
     """Estimate the tree trunk position for each tree crown
+    Tree trunk position:
+    - aerial photographs and normalized digital object models derived from them
+        cannot depict the trunk itself,
+        as it is obscured by the canopy when viewed from above.
+    - The trunk position can be calculated from the tree canopy area
+        with the center of mass or the centroid.
+    - Alternatively, the highest point of the tree canopy area
+        can be used as an estimate of the trunk position.
     Args:
         list_attr (list): list with the names of the columns that already
             exist in the attribute table of the tree crown map
@@ -521,6 +549,11 @@ def dist_to_parcel(
     distance_parcel,
 ):
     """Calculate the distance of each tree to the nearest parcel border
+    Distance to parcel (Flurstück) as line object:
+    - The location of the parcels can be obtained from ALKIS as polygons and
+        reduced to only lines with v.to.lines.
+    - For each tree or tree crown, the distance to the nearest
+        (minimized direct distance) parcel can be calculated.
     Args:
         list_attr (list): list with the names of the columns that already
             exist in the attribute table of the tree crown map
@@ -607,6 +640,10 @@ def dist_center_to_building(
 ):
     """Calculate the distance of each tree trunk position to the nearest
     building
+    Distance to building from treetrunk:
+    - The location of the buildings can be obtained from ALKIS as polygons
+    - For each tree, the distance to the nearest
+        (minimized direct distance) building can be calculated.
     Args:
         list_attr (list): list with the names of the columns that already
             exist in the attribute table of the tree crown map
@@ -690,6 +727,10 @@ def dist_center_to_building(
 
 def dist_to_building(list_attr, treecrowns, buildings, distance_building):
     """Calculate the distance of each tree crown to the nearest building
+    Distance to buildings:
+    - The location of buildings can be obtained from ALKIS or OSM data.
+    - For each tree crown, the distance to the nearest
+        (minimized direct distance) building can be calculated.
     Args:
         list_attr (list): list with the names of the columns that already
             exist in the attribute table of the tree crown map

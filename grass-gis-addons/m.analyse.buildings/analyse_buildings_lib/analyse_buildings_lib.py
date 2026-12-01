@@ -323,7 +323,7 @@ def switch_to_new_mapset(new_mapset):
     grass.utils.try_rmdir(os.path.join(gisdbase, location, new_mapset))
 
     gisrc = os.environ["GISRC"]
-    newgisrc = f"{gisrc}_{os.getpid()!s}"
+    newgisrc = f"{gisrc}_{os.getpid()}"
     grass.try_remove(newgisrc)
     shutil.copyfile(gisrc, newgisrc)
     os.environ["GISRC"] = newgisrc
