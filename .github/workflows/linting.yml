@@ -8,7 +8,7 @@ on:
 
 jobs:
   lint:
-    uses: mundialis/github-workflows/.github/workflows/linting.yml@superlinter_docker_failure
+    uses: mundialis/github-workflows/.github/workflows/linting.yml@main
     with:
       VALIDATE_HTML: false
     # the workflow requires permissions that need to be granted by the parent job:
