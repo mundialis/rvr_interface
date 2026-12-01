@@ -8,9 +8,10 @@ on:
 
 jobs:
   lint:
-    uses: mundialis/github-workflows/.github/workflows/linting.yml@main
+    uses: mundialis/github-workflows/.github/workflows/linting.yml@hadolint_fail_configurable
     with:
       VALIDATE_HTML: false
+      HADOLINT_FAILURE_THRESHOLD: 'error'
     # the workflow requires permissions that need to be granted by the parent job:
     permissions:
       contents: read
