@@ -65,25 +65,55 @@
 import atexit
 import os
 import sys
+import pathlib
 
 import grass.script as grass
 from grass.pygrass.utils import get_lib_path
 
+# import modul library
+path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
+if path is None:
+    grass.fatal("Unable to find the analyse trees library directory")
+sys.path.append(path)
+try:
+    from analyse_trees_lib import switch_to_new_mapset
+except Exception:
+    grass.fatal("m.analyse.trees library is not installed")
 
 # initialize global vars
 rm_vectors = []
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmv in rm_vectors:
-        if grass.find_file(name=rmv, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmv, **kwargs)
+    """Remove temporary data"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmv in rm_vectors:
+            if grass.find_file(name=rmv, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmv,
+                    **kwargs,
+                )
 
 
 def same_trees(vec_inp_t1, vec_inp_t2, output, attr_col):
-    # function: get congruent trees and update attribute table
+    """Get congruent trees of two time steps and calculate attribute differences
+    Args:
+        vec_inp_t1 (str): the name of the tree crown vector map of the first
+            (older) time step
+        vec_inp_t2 (str): the name of the tree crown vector map of the second
+            (more recent) time step
+        output (str): the name of the output vector map with the intersection
+            of both inputs
+        attr_col (list): list with the names of the attribute columns present
+            in both inputs; for the columns height_max, height_perc95,
+            area_sqm, diameter, ndvi_ave, ndvi_med, volume, dist_bu and
+            dist_tree the difference (t2 - t1) is calculated
+    Return:
+        None, the result is written to the vector map given by output
+    """
     # intersection
     grass.run_command(
         "v.overlay",
@@ -118,8 +148,8 @@ def same_trees(vec_inp_t1, vec_inp_t2, output, attr_col):
             _(
                 "Could not find column <area_sqm>, "
                 "which is required for filtering congruent treecrowns."
-                "You might need to run 'v.tree.param' first on the input data."
-            )
+                "You might need to run 'v.tree.param' first on the input data.",
+            ),
         )
     # difference calculations for congruent trees:
     for attr_el in attr_col:
@@ -156,7 +186,22 @@ def same_trees(vec_inp_t1, vec_inp_t2, output, attr_col):
 
 
 def diff_trees(vec_inp_t1, vec_inp_t2, output_onlyt1, output_onlyt2, attr_col):
-    # function: get changed trees
+    """Get the trees that exist in only one of two time steps
+    Args:
+        vec_inp_t1 (str): the name of the tree crown vector map of the first
+            (older) time step
+        vec_inp_t2 (str): the name of the tree crown vector map of the second
+            (more recent) time step
+        output_onlyt1 (str): the name of the output vector map with the
+            areas that are only present in t1 (e.g. removed trees)
+        output_onlyt2 (str): the name of the output vector map with the
+            areas that are only present in t2 (e.g. new trees)
+        attr_col (list): list with the names of the attribute columns to
+            keep, which have to be present in both inputs
+    Return:
+        None, the results are written to the vector maps given by
+        output_onlyt1 and output_onlyt2
+    """
     grass.run_command(
         "v.overlay",
         ainput=vec_inp_t1,
@@ -193,17 +238,7 @@ def diff_trees(vec_inp_t1, vec_inp_t2, output_onlyt1, output_onlyt2, attr_col):
 
 
 def main():
-    global rm_vectors
-
-    path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
-    if path is None:
-        grass.fatal("Unable to find the analyse trees library directory")
-    sys.path.append(path)
-    try:
-        from analyse_trees_lib import switch_to_new_mapset
-    except Exception:
-        grass.fatal("m.analyse.trees library is not installed")
-
+    """Main function of v.trees.cd.worker"""
     vec_inp_t1 = options["inp_t1"]
     vec_inp_t2 = options["inp_t2"]
     output = options["output"]
@@ -255,10 +290,16 @@ def main():
     )
     # check in which maps are trees
     db_connection_inp_t1 = grass.parse_command(
-        "v.db.connect", map=vec_inp_t1_clipped, flags="p", quiet=True
+        "v.db.connect",
+        map=vec_inp_t1_clipped,
+        flags="p",
+        quiet=True,
     )
     db_connection_inp_t2 = grass.parse_command(
-        "v.db.connect", map=vec_inp_t2_clipped, flags="p", quiet=True
+        "v.db.connect",
+        map=vec_inp_t2_clipped,
+        flags="p",
+        quiet=True,
     )
 
     # -------- compute three output maps:
@@ -277,7 +318,8 @@ def main():
     elif not db_connection_inp_t1:
         # if only t2 in region/current tile contained, simplify:
         grass.run_command(
-            "g.rename", vector=f"{vec_inp_t2_clipped},{output_onlyt2}"
+            "g.rename",
+            vector=f"{vec_inp_t2_clipped},{output_onlyt2}",
         )
         # adjust columns, so it can be patched with attributes
         # outside of worker
@@ -302,7 +344,8 @@ def main():
     elif not db_connection_inp_t2:
         # if only t1 in region/current tile contained, simplify:
         grass.run_command(
-            "g.rename", vector=f"{vec_inp_t1_clipped},{output_onlyt1}"
+            "g.rename",
+            vector=f"{vec_inp_t1_clipped},{output_onlyt1}",
         )
         # adjust columns, so it can be patched with attributes
         # outside of worker
@@ -333,7 +376,7 @@ def main():
         attr_col = [
             el.split("|")[1]
             for el in list(
-                grass.parse_command("v.info", map=vec_inp_t1, flags="c")
+                grass.parse_command("v.info", map=vec_inp_t1, flags="c"),
             )
         ]
         attr_col.remove("cat")
@@ -341,7 +384,11 @@ def main():
         # calculate three output maps
         same_trees(vec_inp_t1, vec_inp_t2, output_congruent, attr_col)
         diff_trees(
-            vec_inp_t1, vec_inp_t2, output_onlyt1, output_onlyt2, attr_col
+            vec_inp_t1,
+            vec_inp_t2,
+            output_onlyt1,
+            output_onlyt2,
+            attr_col,
         )
         # needed outside worker to get list of vector maps for patching
         output_congruent += f"@{new_mapset}"

@@ -80,54 +80,71 @@
 import atexit
 import sys
 import os
+import pathlib
 from uuid import uuid4
 
 import grass.script as grass
 from grass.pygrass.modules import Module, ParallelModuleQueue
 from grass.pygrass.utils import get_lib_path
 
+# import module library
+path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
+if path is None:
+    grass.fatal("Unable to find the analyse trees library directory")
+sys.path.append(path)
+try:
+    from analyse_trees_lib import (
+        create_grid,
+        set_nprocs,
+        verify_mapsets,
+    )
+except Exception:
+    grass.fatal("m.analyse.trees library is not installed")
+
 # initialize global vars
 rm_rasters = []
 rm_vectors = []
 rm_groups = []
 rm_dirs = []
-tmp_mask_old = None
-orig_region = None
+TMP_MASK_OLD = None
+ORIG_REGION = None
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmrast in rm_rasters:
-        if grass.find_file(name=rmrast, element="cell")["file"]:
-            grass.run_command("g.remove", type="raster", name=rmrast, **kwargs)
-    for rmv in rm_vectors:
-        if grass.find_file(name=rmv, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmv, **kwargs)
-    for rmgroup in rm_groups:
-        if grass.find_file(name=rmgroup, element="group")["file"]:
-            grass.run_command("g.remove", type="group", name=rmgroup, **kwargs)
+    """Remove temporary data, directories and the temporary region"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmrast in rm_rasters:
+            if grass.find_file(name=rmrast, element="cell")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="raster",
+                    name=rmrast,
+                    **kwargs,
+                )
+        for rmv in rm_vectors:
+            if grass.find_file(name=rmv, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmv,
+                    **kwargs,
+                )
+        for rmgroup in rm_groups:
+            if grass.find_file(name=rmgroup, element="group")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="group",
+                    name=rmgroup,
+                    **kwargs,
+                )
     for rmdir in rm_dirs:
         grass.try_rmdir(rmdir)
     grass.del_temp_region()
 
 
 def main():
-    global rm_rasters, tmp_mask_old, rm_vectors, rm_groups, rm_dirs, orig_region
-
-    path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
-    if path is None:
-        grass.fatal("Unable to find the analyse trees library directory")
-    sys.path.append(path)
-    try:
-        from analyse_trees_lib import (
-            create_grid,
-            set_nprocs,
-            verify_mapsets,
-        )
-    except Exception:
-        grass.fatal("m.analyse.trees library is not installed")
-
+    """Main function of r.trees.mlapply"""
     area_vect = options["area"]
     group = options["group"]
     output = options["output"]
@@ -139,11 +156,14 @@ def main():
 
     # Test if all required data are there
     g_rasters = grass.read_command(
-        "i.group", group=group, flags="lg", quiet=True
+        "i.group",
+        group=group,
+        flags="lg",
+        quiet=True,
     ).split(os.linesep)[:-1]
     for gr in g_rasters:
         if not grass.find_file(name=gr, element="cell")["file"]:
-            grass.fatal(_("Raster map <%s> not found" % gr))
+            grass.fatal(_(f"Raster map <{gr}> not found"))
 
     # Creating tiles
     tiles_list, number_tiles = create_grid(tile_size, "grid_cell", area_vect)
@@ -169,7 +189,9 @@ def main():
             # Module
             new_mapset = f"tmp_mapset_ml_apply_{tile}_{uuid4()}"
             mapset_path = os.path.join(
-                gisenv["GISDBASE"], gisenv["LOCATION_NAME"], new_mapset
+                gisenv["GISDBASE"],
+                gisenv["LOCATION_NAME"],
+                new_mapset,
             )
             rm_dirs.append(mapset_path)
             tree_output = f"trees_ml_{tile}_{os.getpid()}"
@@ -202,7 +224,7 @@ def main():
                 # exception
                 errmsg = proc.outputs["stderr"].value.strip()
                 grass.fatal(
-                    _(f"\nERROR by processing <{proc.get_bash()}>: {errmsg}")
+                    _(f"\nERROR by processing <{proc.get_bash()}>: {errmsg}"),
                 )
     # print all logs of successfully run modules ordered by module as GRASS
     # message
@@ -221,7 +243,7 @@ def main():
             patch_list.append(worker_output)
         else:
             grass.warning(
-                _("Missing classification output %{}").format(worker_output)
+                _("Missing classification output %{}").format(worker_output),
             )
 
     # get outputs from mapsets and patch
@@ -229,11 +251,16 @@ def main():
     if len(patch_list) > 1:
         # merge outputs from tiles and add table
         grass.run_command(
-            "r.patch", input=(",").join(patch_list), output=output, quiet=True
+            "r.patch",
+            input=(",").join(patch_list),
+            output=output,
+            quiet=True,
         )
     elif len(patch_list) == 1:
         grass.run_command(
-            "g.copy", raster=f"{patch_list[0]},{output}", quiet=True
+            "g.copy",
+            raster=f"{patch_list[0]},{output}",
+            quiet=True,
         )
 
     grass.message(_(f"Created output raster map {output}"))

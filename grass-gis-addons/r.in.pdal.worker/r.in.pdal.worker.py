@@ -308,9 +308,9 @@
 import atexit
 import os
 import shutil
+import pathlib
 
 import grass.script as grass
-
 
 # initialize global vars
 orig_region = None
@@ -322,10 +322,9 @@ def reset_region(region):
         region (str): the name of the saved region which should be set and
                       deleted
     """
-    nulldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nulldev}
-    if region:
-        if grass.find_file(name=region, element="windows")["file"]:
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nulldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nulldev}
+        if region and grass.find_file(name=region, element="windows")["file"]:
             grass.run_command("g.region", region=region)
             grass.run_command("g.remove", type="region", name=region, **kwargs)
 
@@ -357,7 +356,7 @@ def switch_to_new_mapset(new_mapset):
     grass.utils.try_rmdir(os.path.join(gisdbase, location, new_mapset))
 
     gisrc = os.environ["GISRC"]
-    newgisrc = f"{gisrc}_{str(os.getpid())}"
+    newgisrc = f"{gisrc}_{os.getpid()!s}"
     grass.try_remove(newgisrc)
     shutil.copyfile(gisrc, newgisrc)
     os.environ["GISRC"] = newgisrc
@@ -369,12 +368,13 @@ def switch_to_new_mapset(new_mapset):
     cur_mapset = grass.gisenv()["MAPSET"]
     if cur_mapset != new_mapset:
         grass.fatal(
-            _(f"New mapset is {cur_mapset}, but should be {new_mapset}")
+            _(f"New mapset is {cur_mapset}, but should be {new_mapset}"),
         )
     return gisrc, newgisrc, old_mapset
 
 
 def main():
+    """Main function of r.in.pdal.worker"""
     global orig_region
 
     res = options["res"]
@@ -385,13 +385,13 @@ def main():
     # switch to another mapset for parallel processing
     new_mapset = options["new_mapset"]
     if new_mapset:
-        gisrc, newgisrc, old_mapset = switch_to_new_mapset(new_mapset)
+        gisrc, newgisrc, _old_mapset = switch_to_new_mapset(new_mapset)
 
-    r_in_pdal_kwargs = dict()
-    for key, val in options.items():
-        if key not in ["new_mapset", "res"]:
-            if val:
-                r_in_pdal_kwargs[key] = val
+    r_in_pdal_kwargs = {
+        key: val
+        for key, val in options.items()
+        if key not in ["new_mapset", "res"] and val
+    }
 
     reg_extent_laz = grass.parse_command(
         "r.in.pdal",

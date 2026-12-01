@@ -114,10 +114,26 @@
 import atexit
 import os
 import sys
+import pathlib
+import contextlib
 
 import grass.script as grass
 from grass.pygrass.utils import get_lib_path
+from analyse_buildings_lib import get_bins
+from analyse_buildings_lib import test_memory
 
+# import module library
+path = get_lib_path(
+    modname="m.analyse.buildings",
+    libname="analyse_buildings_lib",
+)
+if path is None:
+    grass.fatal("Unable to find the analyse buildings library directory")
+sys.path.append(path)
+try:
+    from analyse_buildings_lib import switch_to_new_mapset
+except Exception:
+    grass.fatal("m.analyse.buildings library is not installed")
 
 # initialize global vars
 rm_rasters = []
@@ -127,36 +143,80 @@ tmp_mask_old = None
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmrast in rm_rasters:
-        if grass.find_file(name=rmrast, element="cell")["file"]:
-            grass.run_command("g.remove", type="raster", name=rmrast, **kwargs)
-    for rmv in rm_vectors:
-        if grass.find_file(name=rmv, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmv, **kwargs)
-    for rmgroup in rm_groups:
-        if grass.find_file(name=rmgroup, element="group")["file"]:
-            grass.run_command("g.remove", type="group", name=rmgroup, **kwargs)
+    """Remove temporary data and restore the original mask"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmrast in rm_rasters:
+            if grass.find_file(name=rmrast, element="cell")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="raster",
+                    name=rmrast,
+                    **kwargs,
+                )
+        for rmv in rm_vectors:
+            if grass.find_file(name=rmv, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmv,
+                    **kwargs,
+                )
+        for rmgroup in rm_groups:
+            if grass.find_file(name=rmgroup, element="group")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="group",
+                    name=rmgroup,
+                    **kwargs,
+                )
     if grass.find_file(name="MASK", element="cell")["file"]:
-        try:
+        with contextlib.suppress(Exception):
             grass.run_command("r.mask", flags="r", quiet=True)
-        except Exception:
-            pass
     # reactivate potential old mask
     if tmp_mask_old:
         grass.run_command("r.mask", raster=tmp_mask_old, quiet=True)
 
 
 def extract_buildings(**kwargs):
-    from analyse_buildings_lib import get_bins
-    from analyse_buildings_lib import test_memory
+    """Extract potential buildings from an nDSM and NDVI and save them as
+    vector map
+    Potential buildings are identified by an nDSM height above 2 m and a low
+    NDVI, excluding land-use classes (FNK) without potential buildings. With
+    the segmentation flag (s) the nDSM is transformed and segmented first and
+    the decision is made per segment (mean nDSM > 2 m, majority of
+    non-vegetation pixels), otherwise per pixel. The result is vectorized and
+    objects smaller than half of the minimum size are removed. An existing
+    MASK is renamed during processing and restored by cleanup().
+    Args:
+        **kwargs: keyword arguments with the following keys
+            ndsm (str): the name of the nDSM raster map
+            ndvi_raster (str): the name of the NDVI raster map
+            ndvi_thresh (float): NDVI threshold above which a pixel is
+                considered vegetation
+            memory (int): memory in MB for the segmentation
+            output (str): the name of the output vector map
+            min_size (float): minimum building size in square meters
+            fnk_vector (str): the name of the FNK vector map (alternative to
+                fnk_raster)
+            fnk_column (str): the column of fnk_vector with the FNK codes
+                (required with fnk_vector)
+            fnk_raster (str): the name of the FNK raster map (alternative to
+                fnk_vector)
+
+    Return:
+        0 (int) if no potential buildings were detected, otherwise None; the
+        buildings are written to the vector map given by output
+    """
+    global tmp_mask_old
 
     grass.message(_("Preparing input data..."))
     if grass.find_file(name="MASK", element="cell")["file"]:
         tmp_mask_old = f"tmp_mask_old_{os.getgid()}"
         grass.run_command(
-            "g.rename", raster=f'{"MASK"},{tmp_mask_old}', quiet=True
+            "g.rename",
+            raster=f'{"MASK"},{tmp_mask_old}',
+            quiet=True,
         )
 
     ndsm = kwargs["ndsm"]
@@ -195,7 +255,7 @@ def extract_buildings(**kwargs):
 
     # identifying ignored areas
     grass.message(
-        _("Excluding land-use classes without potential buildings...")
+        _("Excluding land-use classes without potential buildings..."),
     )
     # codes are : 'moegliche Lagerflaechen, Reserveflaechen (2x),
     # Lager f. Rohstoffe', Bahnanlagen, Flug- und Landeplätze (2x),
@@ -247,7 +307,10 @@ def extract_buildings(**kwargs):
         fnk_codes_dumps.extend(fnk_codes_roads)
 
     grass.run_command(
-        "r.null", map=fnk_rast, setnull=fnk_codes_dumps, quiet=True
+        "r.null",
+        map=fnk_rast,
+        setnull=fnk_codes_dumps,
+        quiet=True,
     )
     exp_string = f"{non_dump_areas} = if(isnull({fnk_rast}), null(),1)"
     grass.run_command("r.mapcalc", expression=exp_string, quiet=True)
@@ -276,7 +339,7 @@ def extract_buildings(**kwargs):
                 percentile=percentiles,
                 bins=bins,
                 quiet=True,
-            ).keys()
+            ).keys(),
         )
         perc_values = [item.split(":")[2] for item in perc_values_list]
         grass.message(_(f"perc values are {perc_values}"))
@@ -297,7 +360,10 @@ def extract_buildings(**kwargs):
         seg_group = f"seg_group_{os.getpid()}"
         rm_groups.append(seg_group)
         grass.run_command(
-            "i.group", group=seg_group, input=f"{ndsm_cut},{ndvi}", quiet=True
+            "i.group",
+            group=seg_group,
+            input=f"{ndsm_cut},{ndvi}",
+            quiet=True,
         )
         segmented = f"segmented_{os.getpid()}"
         rm_rasters.append(segmented)
@@ -343,7 +409,9 @@ def extract_buildings(**kwargs):
             f"{veg_zonal_stats}<0.5 && {non_dump_areas}==1,1,null())"
         )
         grass.run_command(
-            "r.mapcalc", expression=expression_building, quiet=True
+            "r.mapcalc",
+            expression=expression_building,
+            quiet=True,
         )
 
     else:
@@ -360,13 +428,18 @@ def extract_buildings(**kwargs):
             f"{veg_raster}==0 && {non_dump_areas}==1,1,null())"
         )
         grass.run_command(
-            "r.mapcalc", expression=expression_building, quiet=True
+            "r.mapcalc",
+            expression=expression_building,
+            quiet=True,
         )
 
     # check if potential buildings have been detected
     warn_msg = "No potential buildings detected. Skipping..."
     buildings_stats = grass.parse_command(
-        "r.univar", map=buildings_raw_rast, flags="g", quiet=True
+        "r.univar",
+        map=buildings_raw_rast,
+        flags="g",
+        quiet=True,
     )
     if int(buildings_stats["n"]) == 0:
         grass.warning(_(f"{warn_msg}"))
@@ -408,7 +481,10 @@ def extract_buildings(**kwargs):
 
     # check if potential buildings remain
     db_connection = grass.parse_command(
-        "v.db.connect", map=vector_tmp2, flags="p", quiet=True
+        "v.db.connect",
+        map=vector_tmp2,
+        flags="p",
+        quiet=True,
     )
     if not db_connection:
         grass.warning(_(f"{warn_msg}"))
@@ -416,10 +492,18 @@ def extract_buildings(**kwargs):
         return 0
 
     vector_tmp1_feat = grass.parse_command(
-        "v.db.select", map=vector_tmp1, column="cat", flags="c", quiet=True
+        "v.db.select",
+        map=vector_tmp1,
+        column="cat",
+        flags="c",
+        quiet=True,
     )
     vector_tmp2_feat = grass.parse_command(
-        "v.db.select", map=vector_tmp2, column="cat", flags="c", quiet=True
+        "v.db.select",
+        map=vector_tmp2,
+        column="cat",
+        flags="c",
+        quiet=True,
     )
     if len(vector_tmp1_feat.keys()) == 0 or len(vector_tmp2_feat.keys()) == 0:
         grass.warning(_(f"{warn_msg}"))
@@ -427,21 +511,11 @@ def extract_buildings(**kwargs):
         return 0
 
     grass.message(_(f"Created output vector layer <{output}>"))
+    return None
 
 
 def main():
-    global rm_rasters, tmp_mask_old, rm_vectors, rm_groups
-
-    path = get_lib_path(
-        modname="m.analyse.buildings", libname="analyse_buildings_lib"
-    )
-    if path is None:
-        grass.fatal("Unable to find the analyse buildings library directory")
-    sys.path.append(path)
-    try:
-        from analyse_buildings_lib import switch_to_new_mapset
-    except Exception:
-        grass.fatal("m.analyse.buildings library is not installed")
+    """Main function of r.extract.buildings.worker"""
 
     ndsm = options["ndsm"].split("@")[0]
     ndvi = options["ndvi_raster"].split("@")[0]
@@ -456,8 +530,12 @@ def main():
     if options["fnk_vector"]:
         fnk_vect = options["fnk_vector"].split("@")[0]
         fnk_column = options["fnk_column"]
+        fnk_name = fnk_vect
     elif options["fnk_raster"]:
         fnk_rast = options["fnk_raster"].split("@")[0]
+        fnk_name = fnk_rast
+    else:
+        grass.fatal(_("Either <fnk_vector> or <fnk_raster> is required."))
 
     grass.message(_(f"Applying building extraction to region {area}..."))
 
@@ -468,10 +546,8 @@ def main():
     ndsm += f"@{old_mapset}"
     ndvi += f"@{old_mapset}"
     if options["fnk_vector"]:
-        fnk_name = fnk_vect
         fnk_vect += f"@{old_mapset}"
-    if options["fnk_raster"]:
-        fnk_name = fnk_rast
+    else:
         fnk_rast += f"@{old_mapset}"
 
     grass.run_command(
@@ -484,16 +560,23 @@ def main():
 
     # check input data (nDSM and NDVI)
     ndsm_stats = grass.parse_command(
-        "r.univar", map=ndsm, flags="g", quiet=True
+        "r.univar",
+        map=ndsm,
+        flags="g",
+        quiet=True,
     )
     ndvi_stats = grass.parse_command(
-        "r.univar", map=ndvi, flags="g", quiet=True
+        "r.univar",
+        map=ndvi,
+        flags="g",
+        quiet=True,
     )
-    if int(ndsm_stats["n"]) == 0 or int(ndvi_stats["n"] == 0):
+    if int(ndsm_stats["n"]) == 0 or int(ndvi_stats["n"]) == 0:
         grass.warning(
             _(
-                f"At least one of {ndsm}, {ndvi} not available in {area}. Skipping..."
-            )
+                f"At least one of {ndsm}, {ndvi} not available in {area}.",
+                "Skipping...",
+            ),
         )
         # set GISRC to original gisrc and delete newgisrc
         os.environ["GISRC"] = gisrc
@@ -506,13 +589,17 @@ def main():
         fnk_vect_tmp = f"{fnk_name}_{os.getpid()}"
         rm_vectors.append(fnk_vect_tmp)
         grass.run_command(
-            "g.copy", vector=f"{fnk_vect},{fnk_vect_tmp}", quiet=True
+            "g.copy",
+            vector=f"{fnk_vect},{fnk_vect_tmp}",
+            quiet=True,
         )
     elif options["fnk_raster"]:
         fnk_rast_tmp = f"{fnk_name}_{os.getpid()}"
         rm_rasters.append(fnk_rast_tmp)
         grass.run_command(
-            "g.copy", raster=f"{fnk_rast},{fnk_rast_tmp}", quiet=True
+            "g.copy",
+            raster=f"{fnk_rast},{fnk_rast_tmp}",
+            quiet=True,
         )
 
     # start building extraction
@@ -544,8 +631,8 @@ def main():
     grass.message(
         _(
             f"Building extraction for {area} DONE \n"
-            f"Output is: <{output}@{new_mapset}>"
-        )
+            f"Output is: <{output}@{new_mapset}>",
+        ),
     )
     return 0
 

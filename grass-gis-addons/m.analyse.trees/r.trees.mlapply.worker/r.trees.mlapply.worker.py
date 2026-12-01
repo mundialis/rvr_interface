@@ -70,16 +70,19 @@ import os
 import grass.script as grass
 from grass.pygrass.utils import get_lib_path
 
+# import module library
+path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
+if path is None:
+    grass.fatal("Unable to find the analyse trees library directory.")
+sys.path.append(path)
+try:
+    from analyse_trees_lib import switch_to_new_mapset
+except Exception:
+    grass.fatal("m.analyse.trees library is not installed")
+
 
 def main():
-    path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
-    if path is None:
-        grass.fatal("Unable to find the analyse trees library directory.")
-    sys.path.append(path)
-    try:
-        from analyse_trees_lib import switch_to_new_mapset
-    except Exception:
-        grass.fatal("m.analyse.trees library is not installed")
+    """Main function of r.trees.mlapply.worker"""
 
     area = options["area"].split("@")[0]
     group = options["group"].split("@")[0]
@@ -89,7 +92,10 @@ def main():
 
     # Test if all required data are there
     g_rasters = grass.read_command(
-        "i.group", group=group, flags="lg", quiet=True
+        "i.group",
+        group=group,
+        flags="lg",
+        quiet=True,
     ).split(os.linesep)[:-1]
     for gr in g_rasters:
         if not grass.find_file(name=gr, element="cell")["file"]:
@@ -102,7 +108,7 @@ def main():
         dict(
             GRASS_COMPRESSOR="LZ4",
             GRASS_MESSAGE_FORMAT="plain",
-        )
+        ),
     )
 
     grass.message(_(f"Applying classification model to region {area}..."))

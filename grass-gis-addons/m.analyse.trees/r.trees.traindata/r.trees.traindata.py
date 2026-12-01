@@ -182,8 +182,24 @@
 import atexit
 import os
 import sys
+import pathlib
 import grass.script as grass
 from grass.pygrass.utils import get_lib_path
+
+# import module library
+path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
+if path is None:
+    grass.fatal("Unable to find the analyse trees library directory")
+sys.path.append(path)
+try:
+    from analyse_trees_lib import (
+        calculate_nd,
+        create_nearest_pixel_ndvi,
+        set_nprocs,
+        test_memory,
+    )
+except Exception:
+    grass.fatal("m.analyse.trees library is not installed")
 
 # initialize global vars
 rm_rasters = []
@@ -192,39 +208,38 @@ tmp_mask_old = None
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmrast in rm_rasters:
-        if grass.find_file(name=rmrast, element="cell")["file"]:
-            grass.run_command("g.remove", type="raster", name=rmrast, **kwargs)
-    for rmv in rm_vectors:
-        if grass.find_file(name=rmv, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmv, **kwargs)
+    """Remove temporary data and the temporary region"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmrast in rm_rasters:
+            if grass.find_file(name=rmrast, element="cell")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="raster",
+                    name=rmrast,
+                    **kwargs,
+                )
+        for rmv in rm_vectors:
+            if grass.find_file(name=rmv, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmv,
+                    **kwargs,
+                )
     grass.del_temp_region()
 
 
 def main():
-    global rm_rasters, tmp_mask_old, rm_vectors
-
-    path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
-    if path is None:
-        grass.fatal("Unable to find the analyse trees library directory")
-    sys.path.append(path)
-    try:
-        from analyse_trees_lib import (
-            calculate_nd,
-            create_nearest_pixel_ndvi,
-            set_nprocs,
-            test_memory,
-        )
-    except Exception:
-        grass.fatal("m.analyse.trees library is not installed")
-
+    """Main function of r.trees.traindata"""
+    global tmp_mask_old
     grass.message(_("Preparing input data..."))
     if grass.find_file(name="MASK", element="cell")["file"]:
-        tmp_mask_old = "tmp_mask_old_%s" % os.getpid()
+        tmp_mask_old = f"tmp_mask_old_{os.getpid()}"
         grass.run_command(
-            "g.rename", raster="%s,%s" % ("MASK", tmp_mask_old), quiet=True
+            "g.rename",
+            raster=f"MASK,{tmp_mask_old}",
+            quiet=True,
         )
 
     green = options["green_raster"]
@@ -292,26 +307,31 @@ def main():
     # removes shadows with high ndvi e.g. on roofs
     # needed
     grass.mapcalc(
-        f"trees_pixel_nir = if({nir} < {nir_threshold}, null(), {nearest_pixel_ndvi})"
+        f"trees_pixel_nir = if({nir} < {nir_threshold}, null(), ",
+        f"{nearest_pixel_ndvi})",
     )
     rm_rasters.append("trees_pixel_nir")
 
     # cut to ndsm: all pixels below 1 meter are not tree crowns
     # needed
     grass.mapcalc(
-        f"trees_pixel_ndsm = if({ndsm} < {ndsm_threshold}, null(), trees_pixel_nir)"
+        f"trees_pixel_ndsm = if({ndsm} < {ndsm_threshold}, null(), ",
+        "trees_pixel_nir)",
     )
     rm_rasters.append("trees_pixel_ndsm")
 
     # r.clump not diagonal again
     grass.run_command(
-        "r.clump", input="trees_pixel_ndsm", output="trees_pixel_ndsm_unique"
+        "r.clump",
+        input="trees_pixel_ndsm",
+        output="trees_pixel_ndsm_unique",
     )
     rm_rasters.append("trees_pixel_ndsm_unique")
 
     # extract peak (2), ridge (3), other (4)
     grass.mapcalc(
-        f"trees_peak_ridge_other = if(isnull({peaks}), 4, if({peaks} == 2 || {peaks} == 3, {peaks}, 4))"
+        f"trees_peak_ridge_other = if(isnull({peaks}), 4, if({peaks} == 2 || ",
+        f"{peaks} == 3, {peaks}, 4))",
     )
     rm_rasters.append("trees_peak_ridge_other")
 
@@ -325,7 +345,8 @@ def main():
     )
     rm_rasters.append("trees_pixel_ndsm_unique_min")
     grass.mapcalc(
-        "trees_pixel_ndsm_unique_filt = if(trees_pixel_ndsm_unique_min > 3, null(), trees_pixel_ndsm_unique)"
+        "trees_pixel_ndsm_unique_filt = if(trees_pixel_ndsm_unique_min > 3, ",
+        "null(), trees_pixel_ndsm_unique)",
     )
     rm_rasters.append("trees_pixel_ndsm_unique_filt")
 
@@ -343,7 +364,10 @@ def main():
     grass.mapcalc("trees_pixel_filt_fill1 = round(trees_pixel_filt_fill1_dbl)")
     # remove large DCELL map immediately
     grass.run_command(
-        "g.remove", type="raster", name="trees_pixel_filt_fill1_dbl", flags="f"
+        "g.remove",
+        type="raster",
+        name="trees_pixel_filt_fill1_dbl",
+        flags="f",
     )
     rm_rasters.append("trees_pixel_filt_fill1")
     grass.run_command(
@@ -358,14 +382,19 @@ def main():
     grass.mapcalc("trees_pixel_filt_fill2 = round(trees_pixel_filt_fill2_dbl)")
     # remove large DCELL map immediately
     grass.run_command(
-        "g.remove", type="raster", name="trees_pixel_filt_fill2_dbl", flags="f"
+        "g.remove",
+        type="raster",
+        name="trees_pixel_filt_fill2_dbl",
+        flags="f",
     )
     rm_rasters.append("trees_pixel_filt_fill2")
 
     # create new clumps
     # r.clump not diagonal
     grass.run_command(
-        "r.clump", input="trees_pixel_filt_fill2", output="trees_object_all"
+        "r.clump",
+        input="trees_pixel_filt_fill2",
+        output="trees_object_all",
     )
     rm_rasters.append("trees_object_all")
 
@@ -382,7 +411,8 @@ def main():
     )
     rm_rasters.append("trees_object_ndsmmax")
     grass.mapcalc(
-        f"trees_object_ndsm = if(trees_object_ndsmmax < {ndsm_threshold}, null(), trees_object_all)"
+        f"trees_object_ndsm = if(trees_object_ndsmmax < {ndsm_threshold}, ",
+        "null(), trees_object_all)",
     )
     rm_rasters.append("trees_object_ndsm")
 
@@ -397,7 +427,8 @@ def main():
     )
     rm_rasters.append("trees_object_ndviavg")
     grass.mapcalc(
-        f"trees_object_ndvi = if(trees_object_ndviavg < {ndvi_threshold}, null(), trees_object_all)"
+        f"trees_object_ndvi = if(trees_object_ndviavg < {ndvi_threshold}, ",
+        "null(), trees_object_all)",
     )
     rm_rasters.append("trees_object_ndvi")
 
@@ -428,7 +459,8 @@ def main():
 
     # threshold for slope_p75: 70
     grass.mapcalc(
-        f"trees_object_slope = if(trees_object_slope_p75 < {slopep75_threshold}, null(), trees_object_ndvi)"
+        "trees_object_slope = if(trees_object_slope_p75 < ",
+        f"{slopep75_threshold}, null(), trees_object_ndvi)",
     )
     rm_rasters.append("trees_object_slope")
 
@@ -464,7 +496,8 @@ def main():
     # trees: trees_object_filt_large
     if options["traindata_r"]:
         grass.mapcalc(
-            f"{options['traindata_r']} = if(isnull(trees_object_filt_large), null(), 2)"
+            f"{options['traindata_r']} = if(isnull(trees_object_filt_large), ",
+            "null(), 2)",
         )
         if not options["traindata_v"]:
             rm_vectors.append("trees_object_filt_large")
