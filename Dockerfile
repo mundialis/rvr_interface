@@ -28,7 +28,13 @@ RUN python3 -m ensurepip && pip3 install --upgrade pip pep517 wheel
 # set GRASS_ADDON_BASE
 ENV GRASS_ADDON_BASE=/usr/local/grass
 
-# install external dependencies
+# -- install external dependencies
+# albumentations requires opencv, which itself installs ffmpeg
+# but ffmpeg contains vulnerabilites and is not needed
+# thus install with --no-binary (i.e. no precompiled wheel, but from source)
+# and disable ffmpeg in the build
+ENV ENABLE_HEADLESS=1 CMAKE_ARGS="-DWITH_FFMPEG=OFF"
+RUN pip3 install --no-binary opencv-python-headless opencv-python-headless
 # do not use scikit-learn >=1.6 because it introduced breaking changes incompatible with r.learn.ml2
 RUN pip3 install py7zr tqdm requests psutil "scikit-learn==1.5.2" pyproj pandas grass-gis-helpers
 # for NN usage
