@@ -664,7 +664,7 @@ def check_data(ptype, data, val):
     """
     if data == "dsm" and options["ndsm_file"] and not options["dsm_dir"]:
         grass.message(
-            _("A nDSM file is given: the dsm data are not required."),
+            _("A nDSM file is given: the DSM data are not required."),
         )
     if data in ["reference_buildings", "building_outlines"]:
         # check if data is required
@@ -1723,7 +1723,7 @@ def main():
 
     # check if needed addons are installed
     if options["dsm_dir"]:
-        check_addon("r.in.pdal.worker", "...")
+        check_addon("r.in.pdal.worker", "/path/to/r.in.pdal.worker")
         if not options["ndsm_file"]:
             check_addon("r.import.ndsm_nrw", "/path/to/r.import.ndsm_nrw")
             check_addon(
