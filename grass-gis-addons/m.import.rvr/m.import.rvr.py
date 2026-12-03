@@ -50,7 +50,7 @@
 # % required: no
 # % multiple: no
 # % label: Directory where the digital surface model (DSM) is stored as laz files
-# % description: Required for the processing types buildings analysis, green roofs detection and neural network, optional for trees analysis (without DSM no nDSM is computed)
+# % description: Required for the processing types buildings analysis, green roofs detection and neural network (unless ndsm_file is set), optional for trees analysis (without DSM no nDSM is computed)
 # % guisection: General input
 # %end
 
@@ -97,6 +97,15 @@
 # % multiple: no
 # % label: Name of the DTM tindex which should be used or created (optional)
 # % description: If this is set the tindex needs a column <location> with the absolute path to the DTM files
+# % guisection: General input
+# %end
+
+# %option G_OPT_F_INPUT
+# % key: ndsm_file
+# % required: no
+# % multiple: no
+# % label: Raster file (e.g. TIF) of an already computed normalized digital surface model (nDSM)
+# % description: If set, the nDSM is imported instead of computed from DSM and DTM. DSM and DTM are not required then, but are still imported if they are set
 # % guisection: General input
 # %end
 
@@ -341,11 +350,12 @@ def decorator_check_grass_data(grass_data_type):
                 else:
                     grass.warning(
                         _(
-                            f"Map <{output_name}> already exists."
-                            "If you want to reimport all existing data use --o"
-                            f" and if you only want to reimport {output_name},"
-                            " please delete the map first with:\n"
-                            f"<g.remove -rf type={grass_data_type}",
+                            f"Map <{output_name}> already exists. "
+                            "If you want to reimport all existing data use "
+                            "--o and if you only want to reimport "
+                            f"{output_name}, please delete the map first "
+                            "with:\n"
+                            f"<g.remove -rf type={grass_data_type} "
                             f"name={output_name}>",
                         ),
                     )
@@ -489,7 +499,7 @@ def set_nprocs(nprocs):
         if nprocs > nprocs_real:
             grass.warning(
                 _(
-                    f"Using {nprocs} parallel processes but only ",
+                    f"Using {nprocs} parallel processes but only "
                     f"{nprocs_real} CPUs available.",
                 ),
             )
@@ -652,6 +662,10 @@ def check_data(ptype, data, val):
                      required, needed input information, import
                      or computation type)
     """
+    if data == "dsm" and options["ndsm_file"] and not options["dsm_dir"]:
+        grass.message(
+            _("A nDSM file is given: the dsm data are not required."),
+        )
     if data in ["reference_buildings", "building_outlines"]:
         # check if data is required
         if options[val[3]]:
@@ -678,17 +692,20 @@ def check_data(ptype, data, val):
     elif data == "dtm":
         if options[val[3]]:
             check_data_exists(options[val[3]], val[3])
-            if not options["dsm_dir"]:
+            if not options["dsm_dir"] and not options["ndsm_file"]:
                 grass.warning(
                     _(
-                        "No DSM given: the nDSM is not computed and DTM"
+                        "No DSM given: the nDSM is not computed and the DTM"
                         "is ignored",
                     ),
                 )
-        elif options["dsm_dir"]:
+        elif options["dsm_dir"] and not options["ndsm_file"]:
             grass.message(_(f"The {data} data are downloaded from Open.NRW."))
         else:
-            grass.message(_("No DSM given, the DTM is not needed"))
+            grass.message(_("The DTM is not needed"))
+    elif data == "ndsm":
+        if options["ndsm_file"]:
+            check_data_exists(options["ndsm_file"], "ndsm_file")
     elif val[2] and val[3] == "":
         pass
     elif "," in val[3]:
@@ -874,7 +891,7 @@ def import_laz(data, output_name, resolutions, study_area=None):
                         errmsg = proc.outputs["stderr"].value.strip()
                         grass.fatal(
                             _(
-                                "\nERROR by processing ",
+                                "\nERROR by processing "
                                 f"<{proc.get_bash()}>: {errmsg}",
                             ),
                         )
@@ -944,8 +961,8 @@ def import_vector(file, output_name, extent="region", area=None, column=None):
         if column not in v_info_c:
             grass.fatal(
                 _(
-                    f"The required column <{column}> is not in the ",
-                    "<{file}> data.",
+                    f"The required column <{column}> is not in the "
+                    f"<{file}> data.",
                 ),
             )
         if v_info_c[column]["type"] != "INTEGER":
@@ -1015,7 +1032,7 @@ def import_buildings_from_opennrw(output_name, area):
     )
     grass.message(
         _(
-            f"The building vector map from Open.NRW <{output_name}> is ",
+            f"The building vector map from Open.NRW <{output_name}> is "
             "imported.",
         ),
     )
@@ -1610,12 +1627,18 @@ def import_data(data, dataimport_type, output_name, res=None):
                 resolutions=res,
                 study_area="study_area",
             )
+    elif dataimport_type == "ndsm":
+        if options["ndsm_file"]:
+            import_raster(
+                options["ndsm_file"],
+                output_name=output_name,
+                resolutions=res,
+            )
     elif dataimport_type in [
         "dop_ndvi",
         "dop_ndvi_scaled",
         "top_ndvi",
         "top_ndvi_scaled",
-        "ndsm",
     ]:
         # calculation types nothing to import
         pass
@@ -1655,6 +1678,8 @@ def compute_data(compute_type, output_name, resolutions=None):
                 scaled=scaled,
             )
     elif compute_type == "ndsm":
+        if options["ndsm_file"]:
+            return
         if not options["dsm_dir"]:
             grass.message(_("No DSM given, the nDSM is not computed"))
             return
@@ -1662,7 +1687,7 @@ def compute_data(compute_type, output_name, resolutions=None):
             dtm = f"dtm_{get_res_str(res)}"
             kwargs = {
                 "dsm": f"dsm_{get_res_str(res)}",
-                "output_name": output_name,
+                "output_name": f"{output_name}_{get_res_str(res)}",
                 "dtm": dtm,
             }
             # download DTM
@@ -1697,12 +1722,15 @@ def main():
     grass.run_command("g.region", save=orig_region)
 
     # check if needed addons are installed
-    check_addon("r.import.ndsm_nrw", "/path/to/r.import.ndsm_nrw")
-    check_addon(
-        "r.dtm.import.nw",
-        "https://github.com/mundialis/r.dem.import",
-        "r.dem.import",
-    )
+    if options["dsm_dir"]:
+        check_addon("r.in.pdal.worker", "...")
+        if not options["ndsm_file"]:
+            check_addon("r.import.ndsm_nrw", "/path/to/r.import.ndsm_nrw")
+            check_addon(
+                "r.dtm.import.nw",
+                "https://github.com/mundialis/r.dem.import",
+                "r.dem.import",
+            )
 
     # check if needed paths to data are set
     grass.message(_("Checking input parameters ..."))
@@ -1712,8 +1740,8 @@ def main():
     if flags["c"]:
         grass.message(
             _(
-                "Only the data are checked. For import do not set the",
-                " '-c' flag.",
+                "Only the data are checked. For import do not set the "
+                "'-c' flag.",
             ),
         )
         sys.exit(0)
@@ -1727,7 +1755,9 @@ def main():
     # import other data sets
     for ptype in types:
         for data, val in needed_datasets[ptype].items():
-            if data == "dtm" and not options["dsm_dir"]:
+            if data == "dtm" and not (
+                options["dsm_dir"] or options["ndsm_file"]
+            ):
                 continue
             import_data(val[3], val[4], data, val[0])
 
