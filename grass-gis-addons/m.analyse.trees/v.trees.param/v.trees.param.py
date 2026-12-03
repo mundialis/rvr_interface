@@ -69,7 +69,7 @@
 # % multiple: yes
 # % label: Set of tree parameters, which should be calculated
 # % options: position,height,diameter,volume,area,ndvi,dist_building,dist_cent_building,dist_tree,dist_parcel
-# % answer: position,height,diameter,volume,area,ndvi
+# % answer: position,height,diameter,volume,area
 # % guisection: Parameters
 # %end
 
