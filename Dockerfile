@@ -1,4 +1,36 @@
+# -- OpenCV build stage
+FROM osgeo/grass-gis:main-ubuntu_wxgui AS opencv-build
+# use a Python venv for pip3 install
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends --no-install-suggests python3-venv pandoc \
+    && apt-get clean all \
+    && rm -rf /var/lib/apt/lists/*
+RUN /usr/bin/python3 -m venv --system-site-packages /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+RUN python3 -m ensurepip && pip3 install --upgrade pip pep517 wheel
+
+# -- install external dependencies
+# albumentations requires opencv, which itself installs ffmpeg
+# but ffmpeg contains vulnerabilites and is not needed
+# thus install with --no-binary (i.e. no precompiled wheel, but from source)
+# and disable ffmpeg in the build
+# NOTE: need pinned numpy version (to be compatible with pytorch_lightning/torch)
+#       thus also pin version for opencv-python-headless with last
+#       compatible numpy 1.x version
+#       (otherwise no-binary build of opencv-python-headless
+#        will be overwritten with numpy 1.x wheel and break the build)
+# NOTE: for installation of OpenCV 4.11 certain scikit-build with cmake needed
+#       thus first explicitly install it
+ENV ENABLE_HEADLESS=1 CMAKE_ARGS="-DWITH_FFMPEG=OFF"
+RUN pip3 install --no-cache-dir "scikit-build<0.19" cmake setuptools wheel numpy==1.26.4 \
+ && pip3 wheel --no-cache-dir --no-build-isolation --no-deps -w  /wheels \
+    --no-binary opencv-python-headless opencv-python-headless==4.11.0.86
+
+# -- Main RVR image
 FROM osgeo/grass-gis:main-ubuntu_wxgui
+
+# copy multi-stage created wheel
+COPY --from=opencv-build /wheels /wheels
 
 # Version of GRASS GIS Addons
 ENV V_ALKIS_BUILDINGS_IMPORT_VERSION 1.1.0
@@ -28,19 +60,13 @@ RUN python3 -m ensurepip && pip3 install --upgrade pip pep517 wheel
 # set GRASS_ADDON_BASE
 ENV GRASS_ADDON_BASE=/usr/local/grass
 
-# -- install external dependencies
-# albumentations requires opencv, which itself installs ffmpeg
-# but ffmpeg contains vulnerabilites and is not needed
-# thus install with --no-binary (i.e. no precompiled wheel, but from source)
-# and disable ffmpeg in the build
-ENV ENABLE_HEADLESS=1 CMAKE_ARGS="-DWITH_FFMPEG=OFF"
-RUN pip3 install --no-binary opencv-python-headless opencv-python-headless
+# install Python dependencies
+# opencv-python-headless is installed from the wheel created in the first stage
+RUN pip3 install --no-cache-dir /wheels/opencv_python_headless-*.whl
 # do not use scikit-learn >=1.6 because it introduced breaking changes incompatible with r.learn.ml2
 RUN pip3 install py7zr tqdm requests psutil "scikit-learn==1.5.2" pyproj pandas grass-gis-helpers
 # for NN usage
 RUN pip3 install albumentations torch pytorch-lightning segmentation_models.pytorch matplotlib
-# Downgrade numpy (to be compatible with pytorch_lightning/torch)
-RUN pip3 install numpy==1.26.4
 
 # install official addons
 RUN grass --tmp-project EPSG:4326 --exec g.extension r.mapcalc.tiled -s
