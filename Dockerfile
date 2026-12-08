@@ -8,7 +8,7 @@ RUN apt-get update && apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/*
 RUN /usr/bin/python3 -m venv --system-site-packages /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
-# hadolint ignore=DL3008
+# hadolint ignore=DL3013
 RUN python3 -m ensurepip && pip3 install --no-cache-dir --upgrade pip pep517 wheel
 
 # Install external dependencies:
@@ -59,7 +59,7 @@ RUN apt-get update && apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/*
 RUN /usr/bin/python3 -m venv --system-site-packages /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
-# hadolint ignore=DL3008
+# hadolint ignore=DL3013
 RUN python3 -m ensurepip && pip3 install --no-cache-dir --upgrade pip pep517 wheel
 
 # set GRASS_ADDON_BASE
@@ -67,13 +67,13 @@ ENV GRASS_ADDON_BASE=/usr/local/grass
 
 # install external dependencies
 # opencv-python-headless is installed from the wheel created in the first stage
-# hadolint ignore=DL3008
+# hadolint ignore=DL3013
 RUN pip3 install --no-cache-dir /wheels/opencv_python_headless-*.whl
 # do not use scikit-learn >=1.6 because it introduced breaking changes incompatible with r.learn.ml2
-# hadolint ignore=DL3008
+# hadolint ignore=DL3013
 RUN pip3 install --no-cache-dir py7zr tqdm requests psutil "scikit-learn==1.5.2" pyproj pandas grass-gis-helpers
 # for NN usage
-# hadolint ignore=DL3008
+# hadolint ignore=DL3013
 RUN pip3 install --no-cache-dir albumentations torch pytorch-lightning segmentation_models.pytorch matplotlib
 # Note: already installed above with opencv-wheel-build
 # # Downgrade numpy (to be compatible with pytorch_lightning/torch)
