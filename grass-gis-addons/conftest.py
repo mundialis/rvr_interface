@@ -40,6 +40,7 @@ Then run pytest with:
 
 import json
 import os
+import pathlib
 import shutil
 import xml.etree.ElementTree as ET
 
@@ -47,7 +48,6 @@ import pytest
 
 import grass.script as gs
 from grass.tools import Tools
-import pathlib
 
 # Make installed GRASS GIS addons findable by the module subprocesses
 # spawned by the tests. The core GRASS modules are already added to the
