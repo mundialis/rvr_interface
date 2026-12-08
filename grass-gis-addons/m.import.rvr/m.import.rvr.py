@@ -666,6 +666,7 @@ def check_data(ptype, data, val):
         grass.message(
             _("A nDSM file is given: the DSM data are not required."),
         )
+        return
     if data in ["reference_buildings", "building_outlines"]:
         # check if data is required
         if options[val[3]]:
@@ -695,7 +696,7 @@ def check_data(ptype, data, val):
             if not options["dsm_dir"] and not options["ndsm_file"]:
                 grass.warning(
                     _(
-                        "No DSM given: the nDSM is not computed and the DTM"
+                        "No DSM given: the nDSM is not computed and the DTM "
                         "is ignored",
                     ),
                 )
