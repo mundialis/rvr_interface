@@ -76,7 +76,7 @@ def _setup_inputs(xy_session):
     gs.run_command(
         "r.mapcalc",
         expression=(
-            "ndsm = if(isnull(trees), 0, if(trees == 2, 15, 0)); " "slope = 0"
+            "ndsm = if(isnull(trees), 0, if(trees == 2, 15, 0)); slope = 0"
         ),
         env=xy_session.env,
         overwrite=True,

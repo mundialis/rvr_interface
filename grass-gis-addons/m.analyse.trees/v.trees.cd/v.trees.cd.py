@@ -207,7 +207,7 @@ def filter_congruent(change_diss, cd_output_i, vec_congr_thr, pid):
             (area_sqm_<pid> and, if present, area_sqm_t1), which can be
             removed from the output later
     """
-    rm_vec_columns = list()
+    rm_vec_columns = []
     # for congruent map
     area_col_overlap = f"area_sqm_{pid}"
     rm_vec_columns.append(area_col_overlap)
@@ -274,7 +274,7 @@ def filter_difmaps(
             (area_sqm_<pid> and fractal_d_<pid>), which can be removed from
             the output later
     """
-    rm_vec_columns = list()
+    rm_vec_columns = []
     # for diff maps
     area_col = f"area_sqm_{pid}"
     fd_col = f"fractal_d_{pid}"
@@ -356,7 +356,7 @@ def main():
     ]
     output_dict = {}
     for el in output_suffix:
-        output_dict[el] = list()
+        output_dict[el] = []
 
     # ---------- calculate three output maps:
     # Loop over tiles_list
@@ -443,8 +443,8 @@ def main():
 
     # ---------- Patch output
     grass.message(_("Merging output from tiles..."))
-    cd_output_all = list()
-    areas_count = list()
+    cd_output_all = []
+    areas_count = []
     for i, inp in output_dict.items():
         change_merged = f"change_merged_{i}_{pid}"
         rm_vectors.append(change_merged)
@@ -455,7 +455,7 @@ def main():
         cd_output_i = f"{cd_output}_{i}"
         cd_output_all.append(cd_output_i)
 
-        rm_vec_columns = list()
+        rm_vec_columns = []
         # filter with area and fractal dimension
         if i in output_suffix[0]:
             rm_vec_columns = filter_congruent(

@@ -24,6 +24,7 @@ import pytest
 import grass.script as gs
 
 from conftest import module_interface, raster_exists, require_addon
+import pathlib
 
 
 @pytest.fixture(scope="module")
@@ -39,7 +40,7 @@ def _write_laz(tmp_path, name="points.laz"):
     if not pdal:
         pytest.skip("pdal CLI not available")
     csv_path = tmp_path / "points.csv"
-    with open(csv_path, "w") as file:
+    with pathlib.Path(csv_path).open("w", encoding="utf-8") as file:
         file.write("X,Y,Z\n")
         file.writelines(
             f"{col},{row},{row + col + 1}\n"
@@ -60,13 +61,15 @@ def _write_laz(tmp_path, name="points.laz"):
                 "minor_version": 4,
                 "dataformat_id": 6,
             },
-        ]
+        ],
     }
     pipeline_path = tmp_path / "pipeline.json"
-    with open(pipeline_path, "w") as file:
+    with pathlib.Path(pipeline_path).open("w", encoding="utf-8") as file:
         json.dump(pipeline, file)
     subprocess.run(
-        [pdal, "pipeline", str(pipeline_path)], check=True, timeout=120
+        [pdal, "pipeline", str(pipeline_path)],
+        check=True,
+        timeout=120,
     )
     return laz_path
 
@@ -92,6 +95,9 @@ def test_pdal_input(addon, xy_session, tmp_path):
     )
     assert raster_exists(xy_session, "dsm_from_laz")
     stats = gs.parse_command(
-        "r.univar", map="dsm_from_laz", flags="g", env=xy_session.env
+        "r.univar",
+        map="dsm_from_laz",
+        flags="g",
+        env=xy_session.env,
     )
     assert float(stats["max"]) >= 8

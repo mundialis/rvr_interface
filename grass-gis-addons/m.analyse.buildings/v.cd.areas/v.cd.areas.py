@@ -273,10 +273,10 @@ def main():
     if number_tiles < nprocs:
         nprocs = number_tiles
     queue = ParallelModuleQueue(nprocs=nprocs)
-    output_list = list()
-    area_identified_list = list()
-    area_input_list = list()
-    area_ref_list = list()
+    output_list = []
+    area_identified_list = []
+    area_input_list = []
+    area_ref_list = []
 
     # Loop over tiles_list
     gisenv = grass.gisenv()

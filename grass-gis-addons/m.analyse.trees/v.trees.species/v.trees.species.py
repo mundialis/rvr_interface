@@ -332,10 +332,8 @@ def main():
         f" {brightness} {ndsm_med_slope_n7}"
     )
     g_version = tuple(
-        [
-            int(i)
+        int(i)
             for i in grass.version()["version"].replace("dev", "0").split(".")
-        ],
     )
     with pathlib.Path(sig_file_dest).open("w", encoding="utf-8") as file:
         if g_version >= G_REF_VERSION:

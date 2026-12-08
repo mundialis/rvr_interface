@@ -1,4 +1,4 @@
-"""Shared fixtures for the GRASS GIS addon tests of this repository.
+r"""Shared fixtures for the GRASS GIS addon tests of this repository.
 
 The tests follow the GRASS GIS testing conventions described in
 https://github.com/OSGeo/grass/blob/main/doc/development/testing.md
@@ -47,18 +47,19 @@ import pytest
 
 import grass.script as gs
 from grass.tools import Tools
+import pathlib
 
 # Make installed GRASS GIS addons findable by the module subprocesses
 # spawned by the tests. The core GRASS modules are already added to the
 # session PATH by ``gs.setup.init()``, the addons are not.
 _GRASS_ADDON_BASE = os.environ.get(
-    "GRASS_ADDON_BASE", os.path.expanduser("~/.grass8/addons")
+    "GRASS_ADDON_BASE", pathlib.Path("~/.grass8/addons").expanduser(),
 )
-if os.path.isdir(_GRASS_ADDON_BASE):
+if pathlib.Path(_GRASS_ADDON_BASE).is_dir():
     os.environ["GRASS_ADDON_BASE"] = _GRASS_ADDON_BASE
     for subdir in ("bin", "scripts"):
         _path = os.path.join(_GRASS_ADDON_BASE, subdir)
-        if os.path.isdir(_path):
+        if pathlib.Path(_path).is_dir():
             os.environ["PATH"] = (
                 _path + os.pathsep + os.environ.get("PATH", "")
             )
@@ -79,20 +80,19 @@ def xy_session(tmp_path):
         # set a valid region before Tools() so that its cleanup at context
         # exit can restore it
         gs.run_command(
-            "g.region", s=0, n=30, w=0, e=30, res=1, env=session.env
+            "g.region", s=0, n=30, w=0, e=30, res=1, env=session.env,
         )
         # GRASS wraps long module messages at the terminal width; some
         # addons (e.g. r.extract.buildings) parse the message stream of
         # spawned worker modules, so request unwrapped plain messages.
         session.env["GRASS_INFO_FORMAT"] = "plain"
         with Tools(session=session) as tools:
-            _Session = type(
-                "_Session",
+            Session = type(
+                "Session",
                 (),
                 {"session": session, "tools": tools, "env": session.env},
             )
-            _instance = _Session()
-            yield _instance
+            yield Session()
 
 
 def create_vector_areas(session, tmp_path, name, areas, props=None):
@@ -116,7 +116,7 @@ def create_vector_areas(session, tmp_path, name, areas, props=None):
         features.append(feature)
     geojson = {"type": "FeatureCollection", "features": features}
     path = str(tmp_path / f"{name}.geojson")
-    with open(path, "w") as file:
+    with pathlib.Path(path).open("w", encoding="utf-8") as file:
         json.dump(geojson, file)
     # -o: override the projection check since the tests use an XY project
     gs.run_command(
@@ -144,7 +144,7 @@ def create_vector_lines(session, tmp_path, name, lines):
         features.append(feature)
     geojson = {"type": "FeatureCollection", "features": features}
     path = str(tmp_path / f"{name}.geojson")
-    with open(path, "w") as file:
+    with pathlib.Path(path).open("w", encoding="utf-8") as file:
         json.dump(geojson, file)
     gs.run_command(
         "v.import",
@@ -164,14 +164,14 @@ def vector_info(session, name):
 def vector_exists(session, name):
     """Check whether a vector map exists in the current mapset."""
     return bool(
-        gs.find_file(name=name, element="vector", env=session.env)["file"]
+        gs.find_file(name=name, element="vector", env=session.env)["file"],
     )
 
 
 def raster_exists(session, name):
     """Check whether a raster map exists in the current mapset."""
     return bool(
-        gs.find_file(name=name, element="cell", env=session.env)["file"]
+        gs.find_file(name=name, element="cell", env=session.env)["file"],
     )
 
 

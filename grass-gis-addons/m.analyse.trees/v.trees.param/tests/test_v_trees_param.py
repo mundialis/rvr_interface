@@ -65,7 +65,10 @@ def test_parameters(xy_session, tmp_path):
         [(2, 2, 10, 10), (12, 12, 20, 20)],
     )
     create_vector_areas(
-        xy_session, tmp_path, "reference_buildings", [(2, 2, 20, 20)]
+        xy_session,
+        tmp_path,
+        "reference_buildings",
+        [(2, 2, 20, 20)],
     )
     create_vector_lines(xy_session, tmp_path, "parcels", [[(0, 22), (30, 22)]])
     gs.run_command(

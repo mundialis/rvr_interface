@@ -233,12 +233,12 @@ from grass.pygrass.modules.grid.grid import GridModule
 # initialize global vars
 orig_region = None
 location_path = None
-rm_mapsets = list()
-rm_rasters = list()
-rm_groups = list()
-rm_vectors = list()
-rm_files = list()
-rm_regions = list()
+rm_mapsets = []
+rm_rasters = []
+rm_groups = []
+rm_vectors = []
+rm_files = []
+rm_regions = []
 tmp_dir = None
 nprocs = -2
 
@@ -785,7 +785,7 @@ def import_laz(data, output_name, resolutions, study_area=None):
     grass.message(f"Importing {output_name} LAZ data ...")
     for res in resolutions:
         out_name = f"{output_name}_{get_res_str(res)}"
-        raster_list = list()
+        raster_list = []
         if study_area:
             tindex_file = options[f"{output_name}_tindex"]
             # tindex exists and should be used
@@ -1128,7 +1128,7 @@ def import_xyz_from_dir(data, src_res, dest_res, output_name, study_area=None):
             imported
     """
     grass.message(f"Importing {output_name} XYZ data from folder ...")
-    xyz_raster_names = list()
+    xyz_raster_names = []
     if study_area:
         tindex_file = options[f"{output_name}_tindex"]
         # tindex exists and should be used
@@ -1421,7 +1421,7 @@ def import_raster_from_dir(data, output_name, resolutions, study_area=None):
 
     """
     grass.message(f"Importing {output_name} raster data from folder ...")
-    group_names = list()
+    group_names = []
     if study_area:
         tindex_file = options[f"{output_name}_tindex"]
         # tindex exists and should be used

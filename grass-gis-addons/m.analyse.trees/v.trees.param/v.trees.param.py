@@ -221,10 +221,10 @@ def main():
 
     # set some common environmental variables, like:
     os.environ.update(
-        dict(
-            GRASS_COMPRESSOR="LZ4",
-            GRASS_MESSAGE_FORMAT="plain",
-        ),
+        {
+            "GRASS_COMPRESSOR": "LZ4",
+            "GRASS_MESSAGE_FORMAT": "plain",
+        },
     )
 
     # save current mapset
@@ -331,7 +331,7 @@ def main():
 
     # patching
     grass.message(_("Patching the treecrown subsets ..."))
-    treecrown_subset_mapset = list()
+    treecrown_subset_mapset = []
     if nprocs > 1:
         for subset_name, mapset_name in zip(
             subset_names,

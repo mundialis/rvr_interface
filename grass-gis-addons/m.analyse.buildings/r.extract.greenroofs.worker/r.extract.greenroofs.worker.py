@@ -560,7 +560,7 @@ def main():
     building_dicts = []
     for item in table:
         # skip rows with empty entries
-        if not any([True for t in item.split("|") if len(t) == 0]):
+        if not any(True for t in item.split("|") if len(t) == 0):
             cat = item.split("|")[0]
             building_cat = item.split("|")[1]
             seg_size = float(item.split("|")[2])
@@ -590,7 +590,7 @@ def main():
     res_list = []
     veg_list = []
     unique_bu_cats = list(
-        set([item["building_cat"] for item in building_dicts]),
+        {item["building_cat"] for item in building_dicts},
     )
     for building_cat in unique_bu_cats:
         unique_segs = [
@@ -599,7 +599,7 @@ def main():
             if item["building_cat"] == building_cat
         ]
         bu_rest_size = unique_segs[0]["bu_rest_size"]
-        total_veg_size = sum([item["seg_size"] for item in unique_segs])
+        total_veg_size = sum(item["seg_size"] for item in unique_segs)
         seg_cats = [item["seg_cat"] for item in unique_segs]
         proportion = total_veg_size / (bu_rest_size + total_veg_size) * 100
         if proportion >= min_veg_proportion:

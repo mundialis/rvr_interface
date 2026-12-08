@@ -55,7 +55,10 @@ def _setup_inputs(xy_session, tmp_path):
         overwrite=True,
     )
     create_vector_areas(
-        xy_session, tmp_path, "building_outlines", [(2, 2, 27, 27)]
+        xy_session,
+        tmp_path,
+        "building_outlines",
+        [(2, 2, 27, 27)],
     )
 
 

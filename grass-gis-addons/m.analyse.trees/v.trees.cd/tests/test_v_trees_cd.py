@@ -41,7 +41,10 @@ def test_change_detection(xy_session, tmp_path):
     # shared tree (2,2), tree only in input (20,20), tree only in
     # reference (15,15)
     create_vector_areas(
-        xy_session, tmp_path, "tree_objects", [(2, 2, 8, 8), (20, 20, 26, 26)]
+        xy_session,
+        tmp_path,
+        "tree_objects",
+        [(2, 2, 8, 8), (20, 20, 26, 26)],
     )
     create_vector_areas(
         xy_session,

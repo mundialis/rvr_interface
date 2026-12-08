@@ -297,7 +297,7 @@ def main():
     if number_tiles < nprocs:
         nprocs = number_tiles
     queue = ParallelModuleQueue(nprocs=nprocs)
-    output_list = list()
+    output_list = []
 
     # divide memory
     options["memory"] = test_memory(options["memory"])

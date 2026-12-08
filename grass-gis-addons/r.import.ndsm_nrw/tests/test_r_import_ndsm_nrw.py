@@ -36,7 +36,7 @@ def test_interface(xy_session):
 
 
 def test_ndsm_calculation(xy_session):
-    """nDSM is computed as DSM - DTM when a DTM raster is given."""
+    """NDSM is computed as DSM - DTM when a DTM raster is given."""
     require_addon(MODULE)
     tools = xy_session.tools
     env = xy_session.env
@@ -46,7 +46,7 @@ def test_ndsm_calculation(xy_session):
         expression=(
             "dsm = 5 + if(row() > 10 && row() < 20 && col() > 10 && "
             "col() < 20, 10, 0)"
-        )
+        ),
     )
     tools.r_mapcalc(expression="dtm = 5")
     gs.run_command(
