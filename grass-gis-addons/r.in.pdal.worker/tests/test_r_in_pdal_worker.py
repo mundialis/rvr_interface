@@ -17,6 +17,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 """
 
 import json
+import pathlib
 import shutil
 import subprocess
 
@@ -24,7 +25,6 @@ import pytest
 import grass.script as gs
 
 from conftest import module_interface, raster_exists, require_addon
-import pathlib
 
 
 @pytest.fixture(scope="module")

@@ -333,7 +333,7 @@ def main():
     )
     g_version = tuple(
         int(i)
-            for i in grass.version()["version"].replace("dev", "0").split(".")
+        for i in grass.version()["version"].replace("dev", "0").split(".")
     )
     with pathlib.Path(sig_file_dest).open("w", encoding="utf-8") as file:
         if g_version >= G_REF_VERSION:
