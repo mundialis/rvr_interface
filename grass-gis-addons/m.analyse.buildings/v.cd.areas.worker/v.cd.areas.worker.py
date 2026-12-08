@@ -62,9 +62,23 @@
 import atexit
 import os
 import sys
+import pathlib
 
 import grass.script as grass
 from grass.pygrass.utils import get_lib_path
+
+# import module library
+path = get_lib_path(
+    modname="m.analyse.buildings",
+    libname="analyse_buildings_lib",
+)
+if path is None:
+    grass.fatal("Unable to find the analyse buildings library directory")
+sys.path.append(path)
+try:
+    from analyse_buildings_lib import switch_to_new_mapset, clean_columns
+except Exception:
+    grass.fatal("m.analyse.buildings library is not installed")
 
 
 # initialize global vars
@@ -72,16 +86,50 @@ rm_vectors = []
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmv in rm_vectors:
-        if grass.find_file(name=rmv, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmv, **kwargs)
+    """Remove temporary vector maps"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmv in rm_vectors:
+            if grass.find_file(name=rmv, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmv,
+                    **kwargs,
+                )
 
 
 def detect_changes(**kwargs):
-    from analyse_buildings_lib import clean_columns
-
+    """Compare an input building map with a reference map and derive the
+    differences
+    Creates a vector map with the symmetrical difference (xor) of the input
+    buildings and the reference buildings. If a reference map is given, thin
+    gaps in it are closed first by buffering outwards and inwards, duplicate
+    categories are removed and new centroids are added. The attribute table of
+    the input map is reduced to the columns cat and floors. If only one of the
+    two maps is given, no overlay is made and the existing map is prepared
+    with the columns a_cat and b_cat (and floors for the reference), so that
+    all of its objects count as differences. With the flags keyword, the
+    areas of the intersection, the input and the reference are calculated and
+    reported as basis for the quality measures completeness (identified area
+    divided by reference area) and correctness (identified area divided by
+    input area).
+    Args:
+        **kwargs: keyword arguments with the following keys
+            input (str): the name of the input building vector map
+            reference (str): the name of the reference building vector map
+            output (str): the name of the output vector map for the
+                differences
+            db_con_input (bool): whether the input map has an attribute
+                table, i.e. is available
+            db_con_ref (bool): whether the reference map is available
+            flags (str): if present, the areas for the quality measures are
+                calculated
+    Return:
+        output (str): the name of the vector map containing the differences;
+            with only an input map this is the input map itself, with only a
+            reference map it is the prepared reference map
+    """
     bu_input = kwargs["input"]
     bu_ref = kwargs["reference"]
     output = kwargs["output"]
@@ -116,7 +164,7 @@ def detect_changes(**kwargs):
 
         # remove potential duplicate features in reference layer
         grass.message(
-            "Removing potential duplicate features in reference map..."
+            "Removing potential duplicate features in reference map...",
         )
         ref_tmp1 = f"bu_ref_catdel_{os.getpid()}"
         rm_vectors.append(ref_tmp1)
@@ -233,8 +281,8 @@ def detect_changes(**kwargs):
                         units="meters",
                         flags="pc",
                         quiet=True,
-                    ).keys()
-                )[-1].split("|")[1]
+                    ).keys(),
+                )[-1].split("|")[1],
             )
         else:
             area_identified = 0
@@ -251,8 +299,8 @@ def detect_changes(**kwargs):
                         units="meters",
                         flags="pc",
                         quiet=True,
-                    ).keys()
-                )[-1].split("|")[1]
+                    ).keys(),
+                )[-1].split("|")[1],
             )
         else:
             area_input = 0
@@ -269,8 +317,8 @@ def detect_changes(**kwargs):
                         units="meters",
                         flags="pc",
                         quiet=True,
-                    ).keys()
-                )[-1].split("|")[1]
+                    ).keys(),
+                )[-1].split("|")[1],
             )
         else:
             area_ref = 0
@@ -280,26 +328,15 @@ def detect_changes(**kwargs):
                 f"Area calculation DONE \n"
                 f"area identified is: <{area_identified}> \n"
                 f"area buildings input is: <{area_input}> \n"
-                f"area buildings reference is: <{area_ref}>"
-            )
+                f"area buildings reference is: <{area_ref}>",
+            ),
         )
 
     return output
 
 
 def main():
-    global rm_vectors
-
-    path = get_lib_path(
-        modname="m.analyse.buildings", libname="analyse_buildings_lib"
-    )
-    if path is None:
-        grass.fatal("Unable to find the analyse buildings library directory")
-    sys.path.append(path)
-    try:
-        from analyse_buildings_lib import switch_to_new_mapset
-    except Exception:
-        grass.fatal("m.analyse.buildings library is not installed")
+    """Main function of v.cd.areas.worker.py"""
 
     bu_input = options["input"]
     bu_ref = options["reference"]
@@ -338,16 +375,26 @@ def main():
     bu_ref_clipped = f"bu_ref_clipped_{os.getpid()}"
     rm_vectors.append(bu_ref_clipped)
     grass.run_command(
-        "v.clip", input=bu_ref, output=bu_ref_clipped, flags="r", quiet=True
+        "v.clip",
+        input=bu_ref,
+        output=bu_ref_clipped,
+        flags="r",
+        quiet=True,
     )
 
     # check if buildings remain after clip
     db_connection_input = grass.parse_command(
-        "v.db.connect", map=bu_input_clipped, flags="p", quiet=True
+        "v.db.connect",
+        map=bu_input_clipped,
+        flags="p",
+        quiet=True,
     )
 
     db_connection_ref = grass.parse_command(
-        "v.db.connect", map=bu_ref_clipped, flags="p", quiet=True
+        "v.db.connect",
+        map=bu_ref_clipped,
+        flags="p",
+        quiet=True,
     )
 
     grass.message(_(f"Current region (Tile: {area}):\n{grass.region()}"))
@@ -376,8 +423,8 @@ def main():
     grass.message(
         _(
             f"Change detection for {area} DONE \n"
-            f"Output is: <{output}@{new_mapset}>"
-        )
+            f"Output is: <{output}@{new_mapset}>",
+        ),
     )
 
     return 0

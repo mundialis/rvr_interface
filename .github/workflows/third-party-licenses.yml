@@ -11,3 +11,5 @@ jobs:
     uses: mundialis/github-workflows/.github/workflows/third-party-licenses.yml@main
     with:
       dockerfile: Dockerfile
+    permissions:
+      contents: write

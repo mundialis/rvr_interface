@@ -69,7 +69,7 @@
 # % multiple: yes
 # % label: Set of tree parameters, which should be calculated
 # % options: position,height,diameter,volume,area,ndvi,dist_building,dist_cent_building,dist_tree,dist_parcel
-# % answer: position,height,diameter,volume,area,ndvi
+# % answer: position,height,diameter,volume,area
 # % guisection: Parameters
 # %end
 
@@ -116,14 +116,27 @@ import sys
 import atexit
 import multiprocessing as mp
 import math
+import pathlib
 
 import grass.script as grass
 from grass.pygrass.modules import Module, ParallelModuleQueue
 from grass.pygrass.utils import get_lib_path
 
+# import module library
+path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
+if path is None:
+    grass.fatal("Unable to find the analyse trees library directory.")
+sys.path.append(path)
+try:
+    from analyse_trees_lib import (
+        freeRAM,
+        verify_mapsets,
+    )
+except Exception:
+    grass.fatal("analyse_trees_lib missing.")
 
 # initialize global vars
-current_region = None
+CURRENT_REGION = None
 mapset_names = []
 subset_names = []
 location_path = None
@@ -132,23 +145,30 @@ rm_files = []
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmvect in subset_names:
-        if grass.find_file(name=rmvect, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmvect, **kwargs)
+    """Remove temporary vector subsets, temporary mapsets and temporary files"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmvect in subset_names:
+            if grass.find_file(name=rmvect, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmvect,
+                    **kwargs,
+                )
     # Delete temp_mapsets
-    for num, new_mapset in zip(range(nprocs), mapset_names):
+    for _num, new_mapset in zip(range(nprocs), mapset_names, strict=False):
         grass.utils.try_rmdir(os.path.join(location_path, new_mapset))
     for rmfile in rm_files:
         try:
-            os.remove(rmfile)
+            pathlib.Path(rmfile).unlink()
         except Exception as e:
             grass.warning(_(f"Cannot remove file <{rmfile}>: {e}"))
 
 
 def main():
-    global current_region, mapset_names, subset_names, location_path, nprocs, rm_files
+    """Main function of v.trees.param"""
+    global location_path, nprocs
 
     pid = os.getpid()
 
@@ -174,18 +194,6 @@ def main():
     if "height" in treeparamset and not ndsm:
         grass.fatal(_("Need nDSM as input."))
 
-    path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
-    if path is None:
-        grass.fatal("Unable to find the analyse trees library directory.")
-    sys.path.append(path)
-    try:
-        from analyse_trees_lib import (
-            freeRAM,
-            verify_mapsets,
-        )
-    except Exception:
-        grass.fatal("analyse_trees_lib missing.")
-
     # Test memory and nprocs settings
     if nprocs == -2:
         nprocs = mp.cpu_count() - 1 if mp.cpu_count() > 1 else 1
@@ -193,13 +201,13 @@ def main():
         nprocs_real = mp.cpu_count()
         if nprocs > nprocs_real:
             grass.warning(
-                "Using %d parallel processes but only %d CPUs available."
-                % (nprocs, nprocs_real)
+                f"Using {nprocs} parallel processes but only {nprocs_real} ",
+                "CPUs available.",
             )
     free_ram = freeRAM("MB", 100)
     if free_ram < memory:
         grass.warning(
-            "Using %d MB but only %d MB RAM available." % (memory, free_ram)
+            f"Using {memory} MB but only {free_ram:.0f} MB RAM available.",
         )
 
     # Test if required addon is installed
@@ -207,8 +215,8 @@ def main():
         grass.fatal(
             _(
                 "The 'v.centerpoint' module was not found,"
-                " install it first:" + "\n" + "g.extension v.centerpoint"
-            )
+                " install it first:" + "\n" + "g.extension v.centerpoint",
+            ),
         )
 
     # set some common environmental variables, like:
@@ -216,7 +224,7 @@ def main():
         dict(
             GRASS_COMPRESSOR="LZ4",
             GRASS_MESSAGE_FORMAT="plain",
-        )
+        ),
     )
 
     # save current mapset
@@ -224,8 +232,11 @@ def main():
 
     treecrowns_cat = list(
         grass.parse_command(
-            "v.db.select", map=treecrowns, columns="cat", flags="c"
-        ).keys()
+            "v.db.select",
+            map=treecrowns,
+            columns="cat",
+            flags="c",
+        ).keys(),
     )
     size_subset = math.ceil(len(treecrowns_cat) / nprocs)
 
@@ -236,8 +247,8 @@ def main():
         grass.message(
             _(
                 "Creating treecrown subsets and calculating tree parameters:"
-                f" {treeparamset}..."
-            )
+                f" {treeparamset}...",
+            ),
         )
         for num in range(nprocs):
             # use pid to create a unique mapset and vector subset name
@@ -250,9 +261,11 @@ def main():
             cats_val = treecrowns_cat[subset_ind : subset_ind + size_subset]
             cats_val_file = grass.tempname(12)
             rm_files.append(cats_val_file)
-            with open(cats_val_file, "w") as cats_file:
-                for val in cats_val:
-                    cats_file.write(f"{val}\n")
+            with pathlib.Path(cats_val_file).open(
+                "w",
+                encoding="utf-8",
+            ) as cats_file:
+                cats_file.writelines(f"{val}\n" for val in cats_val)
             subset_ind += size_subset
             grass.run_command(
                 "v.extract",
@@ -303,7 +316,7 @@ def main():
                 # exception
                 errmsg = proc.outputs["stderr"].value.strip()
                 grass.fatal(
-                    _(f"\nERROR by processing <{proc.get_bash()}>: {errmsg}")
+                    _(f"\nERROR by processing <{proc.get_bash()}>: {errmsg}"),
                 )
     # print all logs of successfully run modules ordered by module as GRASS
     # message
@@ -320,7 +333,11 @@ def main():
     grass.message(_("Patching the treecrown subsets ..."))
     treecrown_subset_mapset = list()
     if nprocs > 1:
-        for subset_name, mapset_name in zip(subset_names, mapset_names):
+        for subset_name, mapset_name in zip(
+            subset_names,
+            mapset_names,
+            strict=False,
+        ):
             treecrown_subset_mapset.append(f"{subset_name}@{mapset_name}")
         grass.run_command(
             "v.patch",

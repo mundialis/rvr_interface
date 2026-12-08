@@ -31,7 +31,7 @@ r.trees.postprocess tree_pixels=mltrees \
                     nir_threshold=130 \
                     ndsm_threshold=1 \
                     slopep75_threshold=70 \
-                    area_threshold=5 
+                    area_threshold=5
 ```
 
 ### Generation of single tree delineations from tree pixels generated with NN approach

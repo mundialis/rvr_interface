@@ -47,9 +47,10 @@
 
 # %option G_OPT_M_DIR
 # % key: dsm_dir
+# % required: no
 # % multiple: no
 # % label: Directory where the digital surface model (DSM) is stored as laz files
-# % description: Required for the processing types buildings analysis, green roofs detection, trees analysis and neural network
+# % description: Required for the processing types buildings analysis, green roofs detection and neural network (unless ndsm_file is set), optional for trees analysis (without DSM no nDSM is computed)
 # % guisection: General input
 # %end
 
@@ -100,11 +101,20 @@
 # %end
 
 # %option G_OPT_F_INPUT
+# % key: ndsm_file
+# % required: no
+# % multiple: no
+# % label: Raster file (e.g. TIF) of an already computed normalized digital surface model (nDSM)
+# % description: If set, the nDSM is imported instead of computed from DSM and DTM. DSM and DTM are not required then, but are still imported if they are set
+# % guisection: General input
+# %end
+
+# %option G_OPT_F_INPUT
 # % key: reference_buildings_file
 # % required: no
 # % multiple: no
 # % label: Vector file (e.g. GPKG or Shapefile format) of the buildings reference data
-# % description: Needed for the change detection after the buildings analysis and for trees analysis
+# % description: Needed for the change detection after the buildings analysis; optional for trees analysis
 # % guisection: General input
 # %end
 
@@ -209,13 +219,16 @@
 
 import atexit
 import os
-import psutil
-import grass.script as grass
-from grass.pygrass.modules import Module, ParallelModuleQueue
-from grass.pygrass.modules.grid.grid import GridModule
+import pathlib
 
 from glob import glob
 import multiprocessing as mp
+import sys
+import psutil
+
+import grass.script as grass
+from grass.pygrass.modules import Module, ParallelModuleQueue
+from grass.pygrass.modules.grid.grid import GridModule
 
 # initialize global vars
 orig_region = None
@@ -274,14 +287,14 @@ needed_datasets = {
         "reference_buildings": (
             None,
             "output",
-            True,
+            False,
             "reference_buildings_file",
             "buildings",
         ),
         # raster
         "top": ([0.2], "output,ndvi", True, "top_dir", "rasterdir"),
         "ndvi": ([0.2], "output", True, "", "top_ndvi_scaled"),
-        "dsm": ([0.2], "ndsm", True, "dsm_dir", "lazdir"),
+        "dsm": ([0.2], "ndsm", False, "dsm_dir", "lazdir"),
         "dtm": ([0.2], "ndsm", False, "dtm_file", "rasterORxyz"),
         "ndsm": ([0.2], "output", True, "", "ndsm"),
     },
@@ -296,27 +309,39 @@ needed_datasets = {
 
 
 def decorator_check_grass_data(grass_data_type):
+    """Create a decorator that skips a function if its output map already exists
+    Args:
+        grass_data_type (str): the GRASS element type to check for, e.g.
+            raster ("cell") or vector ("vector")
+    Return:
+        decorator (function): a decorator that wraps the decorated function
+            in a check for existing output maps
+    """
+
     def decorator(function):
-        def wrapper_check_grass_data(*args, **kwargs):
+        def wrapper_check_grass_data(*args, **kwargs) -> None:
             if "resolutions" in kwargs:
-                output_names = list()
                 resolutions = kwargs["resolutions"]
-                for res in kwargs["resolutions"]:
-                    output_names.append(
-                        f"{kwargs['output_name']}_{get_res_str(res)}"
-                    )
+                output_names = [
+                    f"{kwargs['output_name']}_{get_res_str(res)}"
+                    for res in kwargs["resolutions"]
+                ]
             else:
                 output_names = [kwargs["output_name"]]
                 resolutions = [None]
-            for output_name, res in zip(output_names, resolutions):
+            for output_name, res in zip(
+                output_names,
+                resolutions,
+                strict=False,
+            ):
                 grass_file = grass.find_file(
-                    name=output_name, element=grass_data_type, mapset="."
+                    name=output_name,
+                    element=grass_data_type,
+                    mapset=".",
                 )["file"]
-                grass_overwrite = (
-                    True
-                    if "GRASS_OVERWRITE" in os.environ
-                    and os.environ["GRASS_OVERWRITE"] == "1"
-                    else False
+                grass_overwrite = bool(
+                    "GRASS_OVERWRITE" in os.environ
+                    and os.environ["GRASS_OVERWRITE"] == "1",
                 )
                 if not grass_file or grass_overwrite:
                     if res:
@@ -325,12 +350,14 @@ def decorator_check_grass_data(grass_data_type):
                 else:
                     grass.warning(
                         _(
-                            f"Map <{output_name}> already exists."
-                            "If you want to reimport all existing data use --o "
-                            f"and if you only want to reimport {output_name}, "
-                            "please delete the map first with:\n"
-                            f"<g.remove -rf type={grass_data_type} name={output_name}>"
-                        )
+                            f"Map <{output_name}> already exists. "
+                            "If you want to reimport all existing data use "
+                            "--o and if you only want to reimport "
+                            f"{output_name}, please delete the map first "
+                            "with:\n"
+                            f"<g.remove -rf type={grass_data_type} "
+                            f"name={output_name}>",
+                        ),
                     )
 
         return wrapper_check_grass_data
@@ -352,10 +379,9 @@ def verify_mapsets(start_cur_mapset):
     cur_mapset = env["MAPSET"]
     if cur_mapset != start_cur_mapset:
         grass.fatal(
-            _(f"New mapset is {cur_mapset}, but should be {start_cur_mapset}")
+            _(f"New mapset is {cur_mapset}, but should be {start_cur_mapset}"),
         )
-    location_path = os.path.join(gisdbase, location)
-    return location_path
+    return os.path.join(gisdbase, location)
 
 
 def reset_region(region):
@@ -364,10 +390,12 @@ def reset_region(region):
         region (str): the name of the saved region which should be set and
                       deleted
     """
-    nulldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nulldev}
-    if region is not None:
-        if grass.find_file(name=region, element="windows")["file"]:
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nulldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nulldev}
+        if (
+            region is not None
+            and grass.find_file(name=region, element="windows")["file"]
+        ):
             grass.run_command("g.region", region=region)
             grass.run_command("g.remove", type="region", name=region, **kwargs)
 
@@ -376,30 +404,47 @@ def cleanup():
     """Cleanup function"""
     grass.message(_("Cleaning up ..."))
     reset_region(orig_region)
-    nulldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nulldev}
-    for rmg in rm_groups:
-        if grass.find_file(name=rmg, element="group")["file"]:
-            group_rasters = grass.parse_command(
-                "i.group", flags="lg", group=rmg, quiet=True
-            )
-            rm_rasters.extend(group_rasters)
-            grass.run_command("g.remove", type="group", name=rmg, **kwargs)
-    for rmrast in rm_rasters:
-        if grass.find_file(name=rmrast, element="cell")["file"]:
-            grass.run_command("g.remove", type="raster", name=rmrast, **kwargs)
-    for rmvect in rm_vectors:
-        if grass.find_file(name=rmvect, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmvect, **kwargs)
-    for rmfile in rm_files:
-        if os.path.isfile(rmfile):
-            os.remove(rmfile)
-    if tmp_dir:
-        if os.path.isdir(tmp_dir):
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nulldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nulldev}
+        for rmg in rm_groups:
+            if grass.find_file(name=rmg, element="group")["file"]:
+                group_rasters = grass.parse_command(
+                    "i.group",
+                    flags="lg",
+                    group=rmg,
+                    quiet=True,
+                )
+                rm_rasters.extend(group_rasters)
+                grass.run_command("g.remove", type="group", name=rmg, **kwargs)
+        for rmrast in rm_rasters:
+            if grass.find_file(name=rmrast, element="cell")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="raster",
+                    name=rmrast,
+                    **kwargs,
+                )
+        for rmvect in rm_vectors:
+            if grass.find_file(name=rmvect, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmvect,
+                    **kwargs,
+                )
+        for rmfile in rm_files:
+            if pathlib.Path(rmfile).is_file():
+                pathlib.Path(rmfile).unlink()
+        if tmp_dir and pathlib.Path(tmp_dir).is_dir():
             grass.try_rmdir(tmp_dir)
-    for rmreg in rm_regions:
-        if grass.find_file(name=rmreg, element="windows")["file"]:
-            grass.run_command("g.remove", type="region", name=rmreg, **kwargs)
+        for rmreg in rm_regions:
+            if grass.find_file(name=rmreg, element="windows")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="region",
+                    name=rmreg,
+                    **kwargs,
+                )
     # Delete temp_mapsets
     for new_mapset in rm_mapsets:
         if location_path:
@@ -420,20 +465,21 @@ def freeRAM(unit, percent=100):
     # use psutil cause of alpine busybox free version for RAM/SWAP usage
     mem_available = psutil.virtual_memory().available
     swap_free = psutil.swap_memory().free
-    memory_GB = (mem_available + swap_free) / 1024.0**3
-    memory_MB = (mem_available + swap_free) / 1024.0**2
+    memory_gb = (mem_available + swap_free) / 1024.0**3
+    memory_mb = (mem_available + swap_free) / 1024.0**2
 
     if unit == "MB":
-        memory_MB_percent = memory_MB * percent / 100.0
-        return int(round(memory_MB_percent))
-    elif unit == "GB":
-        memory_GB_percent = memory_GB * percent / 100.0
-        return int(round(memory_GB_percent))
-    else:
-        grass.fatal("Memory unit <%s> not supported" % unit)
+        memory_mb_percent = memory_mb * percent / 100.0
+        return round(memory_mb_percent)
+    if unit == "GB":
+        memory_gb_percent = memory_gb * percent / 100.0
+        return round(memory_gb_percent)
+    grass.fatal(f"Memory unit <{unit}> not supported")
+    return None
 
 
 def set_nprocs(nprocs):
+    """Set nprocs"""
     if nprocs == -2:
         nprocs = mp.cpu_count() - 1 if mp.cpu_count() > 1 else 1
     elif nprocs in (-1, 0):
@@ -443,8 +489,8 @@ def set_nprocs(nprocs):
                 "higher. Option <nprocs> will be set to 1 (serial "
                 "processing). \n To use other number of cores, please "
                 "set <nprocs> to 1 or higher. To use all available "
-                "cores -1 do not set the <nprocs> option."
-            )
+                "cores -1 do not set the <nprocs> option.",
+            ),
         )
         nprocs = 1
     else:
@@ -453,8 +499,9 @@ def set_nprocs(nprocs):
         if nprocs > nprocs_real:
             grass.warning(
                 _(
-                    f"Using {nprocs} parallel processes but only {nprocs_real} CPUs available."
-                )
+                    f"Using {nprocs} parallel processes but only "
+                    f"{nprocs_real} CPUs available.",
+                ),
             )
             nprocs = nprocs_real
 
@@ -469,10 +516,10 @@ def test_memory():
     free_ram = freeRAM("MB", 100)
     if free_ram < memory:
         grass.warning(
-            "Using %d MB but only %d MB RAM available." % (memory, free_ram)
+            f"Using {memory} MB but only {free_ram:.0f} MB RAM available.",
         )
         options["memory"] = free_ram
-        grass.warning("Set used memory to %d MB." % (options["memory"]))
+        grass.warning(f"Set used memory to {free_ram:.0f} MB.")
 
 
 @decorator_check_grass_data("raster")
@@ -505,7 +552,9 @@ def compute_ndvi(nir, red, output_name, scaled=False):
     else:
         r_mapcalc_cmd = "r.mapcalc"
     grass.run_command(
-        r_mapcalc_cmd, expression=formular, **mapcalc_tiled_kwargs
+        r_mapcalc_cmd,
+        expression=formular,
+        **mapcalc_tiled_kwargs,
     )
     reset_region(region)
     grass.message(_(f"The raster map <{output_name}> is computed."))
@@ -552,7 +601,9 @@ def compute_ndsm(dsm, output_name, dtm=None):
         ndsm_grid_module.run()
     else:
         grass.run_command(
-            "r.import.ndsm_nrw", overwrite=True, **ndsm_proc_kwargs
+            "r.import.ndsm_nrw",
+            overwrite=True,
+            **ndsm_proc_kwargs,
         )
     reset_region(region)
     grass.message(_(f"The raster map <{output_name}> is computed."))
@@ -565,16 +616,18 @@ def check_data_exists(data, optionname):
         optionname (str): the name of the option name of this module
     """
     if optionname == "dtm_file":
-        if not os.path.isfile(data) and not os.path.isdir(data):
+        if (
+            not pathlib.Path(data).is_file()
+            and not pathlib.Path(data).is_dir()
+        ):
             grass.fatal(
-                _(f"The data file or directory <{data}> does not exists.")
+                _(f"The data file or directory <{data}> does not exists."),
             )
     elif "file" in optionname:
-        if not os.path.isfile(data):
+        if not pathlib.Path(data).is_file():
             grass.fatal(_(f"The data file <{data}> does not exists."))
-    elif "dir" in optionname:
-        if not os.path.isdir(data):
-            grass.fatal(_(f"The data directory <{data}> does not exists."))
+    elif "dir" in optionname and not pathlib.Path(data).is_dir():
+        grass.fatal(_(f"The data directory <{data}> does not exists."))
 
 
 def check_addon(addon, url=None, multiaddon=None):
@@ -582,6 +635,8 @@ def check_addon(addon, url=None, multiaddon=None):
     Args:
         addon (str): Name of the addon
         url (str):   Url to download the addon
+        multiaddon (str): Name of the addon package (g.extension name) that
+            contains the addon; if not given, addon is used
     """
     if not grass.find_program(addon, "--help"):
         if not multiaddon:
@@ -607,9 +662,14 @@ def check_data(ptype, data, val):
                      required, needed input information, import
                      or computation type)
     """
+    if data == "dsm" and options["ndsm_file"] and not options["dsm_dir"]:
+        grass.message(
+            _("A nDSM file is given: the DSM data are not required."),
+        )
+        return
     if data in ["reference_buildings", "building_outlines"]:
         # check if data is required
-        if val[2] and options[val[3]]:
+        if options[val[3]]:
             check_data_exists(options[val[3]], val[3])
         elif val[2] and not flags["b"]:
             grass.fatal(
@@ -617,8 +677,8 @@ def check_data(ptype, data, val):
                     f"For the processing type <{ptype}> the option <{val[3]}> "
                     f"has to be set or the data can be downloaded from "
                     "Open.NRW for this set the flag '-b'. Please set the "
-                    f"option <{val[3]}> or the flag '-b'."
-                )
+                    f"option <{val[3]}> or the flag '-b'.",
+                ),
             )
         elif flags["b"]:
             check_addon(
@@ -626,15 +686,27 @@ def check_data(ptype, data, val):
                 "https://github.com/mundialis/v.alkis.buildings.import",
             )
             grass.message(
-                _(f"The data <{data}> will be downloaded from Open.NRW.")
+                _(f"The data <{data}> will be downloaded from Open.NRW."),
             )
         else:
             grass.message(_(f"The {data} data are not used."))
     elif data == "dtm":
         if options[val[3]]:
             check_data_exists(options[val[3]], val[3])
-        else:
+            if not options["dsm_dir"] and not options["ndsm_file"]:
+                grass.warning(
+                    _(
+                        "No DSM given: the nDSM is not computed and the DTM "
+                        "is ignored",
+                    ),
+                )
+        elif options["dsm_dir"] and not options["ndsm_file"]:
             grass.message(_(f"The {data} data are downloaded from Open.NRW."))
+        else:
+            grass.message(_("The DTM is not needed"))
+    elif data == "ndsm":
+        if options["ndsm_file"]:
+            check_data_exists(options["ndsm_file"], "ndsm_file")
     elif val[2] and val[3] == "":
         pass
     elif "," in val[3]:
@@ -644,8 +716,8 @@ def check_data(ptype, data, val):
                 grass.fatal(
                     _(
                         f"For the processing type <{ptype}> the option <{key}> "
-                        f"has to be set. Please set <{key}>."
-                    )
+                        f"has to be set. Please set <{key}>.",
+                    ),
                 )
             elif not options[key]:
                 used = False
@@ -653,14 +725,15 @@ def check_data(ptype, data, val):
             grass.message(_(f"The {data} data are not used."))
         else:
             check_data_exists(
-                options[val[3].split(",")[0]], val[3].split(",")[0]
+                options[val[3].split(",")[0]],
+                val[3].split(",")[0],
             )
     elif val[2] and not options[val[3]]:
         grass.fatal(
             _(
                 f"For the processing type <{ptype}> the option <{val[3]}> "
-                f"has to be set. Please set <{val[3]}>."
-            )
+                f"has to be set. Please set <{val[3]}>.",
+            ),
         )
     elif not options[val[3]]:
         grass.message(_(f"The {data} data are not used."))
@@ -707,7 +780,7 @@ def import_laz(data, output_name, resolutions, study_area=None):
                                     output should be resamped to
        study_area (str): the name of the study area vector
     """
-    global location_path, rm_mapsets
+    global location_path
 
     grass.message(f"Importing {output_name} LAZ data ...")
     for res in resolutions:
@@ -716,9 +789,9 @@ def import_laz(data, output_name, resolutions, study_area=None):
         if study_area:
             tindex_file = options[f"{output_name}_tindex"]
             # tindex exists and should be used
-            if tindex_file and os.path.isfile(tindex_file):
+            if tindex_file and pathlib.Path(tindex_file).is_file():
                 grass.message(
-                    _(f"Using tindex <{os.path.basename(tindex_file)}> ...")
+                    _(f"Using tindex <{os.path.basename(tindex_file)}> ..."),
                 )
                 grass.run_command(
                     "v.import",
@@ -751,7 +824,8 @@ def import_laz(data, output_name, resolutions, study_area=None):
                 overwrite=True,
             )
             laz_list = select_location_from_tindex(
-                study_area_buf, f"{output_name}_tindex"
+                study_area_buf,
+                f"{output_name}_tindex",
             )
         else:
             laz_list = glob(f"{data}/**/*.laz", recursive=True)
@@ -761,7 +835,10 @@ def import_laz(data, output_name, resolutions, study_area=None):
             rm_regions.append(region)
             grass.run_command("g.region", save=region)
             grass.run_command(
-                "g.region", vector=study_area_buf, res=res, flags="a"
+                "g.region",
+                vector=study_area_buf,
+                res=res,
+                flags="a",
             )
         r_in_pdal_kwargs = {
             "resolution": res,
@@ -783,7 +860,8 @@ def import_laz(data, output_name, resolutions, study_area=None):
             try:
                 for laz_file in laz_list:
                     name = (
-                        f"{output_name}_{os.path.basename(laz_file).split('.')[0]}"
+                        f"{output_name}_"
+                        f"{os.path.basename(laz_file).split('.')[0]}"
                         f"_{get_res_str(res)}"
                     )
                     new_mapset = f"tmp_mapset_{name}"
@@ -814,13 +892,14 @@ def import_laz(data, output_name, resolutions, study_area=None):
                         errmsg = proc.outputs["stderr"].value.strip()
                         grass.fatal(
                             _(
-                                f"\nERROR by processing <{proc.get_bash()}>: {errmsg}"
-                            )
+                                "\nERROR by processing "
+                                f"<{proc.get_bash()}>: {errmsg}",
+                            ),
                         )
             # verify that switching the mapset worked
             location_path = verify_mapsets(start_cur_mapset)
             # copy data to current mapset
-            for laz_out_m, laz_out in zip(laz_outs, raster_list):
+            for laz_out_m, laz_out in zip(laz_outs, raster_list, strict=False):
                 grass.run_command(
                     "g.copy",
                     raster=f"{laz_out_m},{laz_out}",
@@ -837,7 +916,9 @@ def import_laz(data, output_name, resolutions, study_area=None):
                 r_in_pdal_kwargs["output"] = name
                 # generate 95%-max DSM
                 grass.run_command(
-                    "r.in.pdal.worker", res=res, **r_in_pdal_kwargs
+                    "r.in.pdal.worker",
+                    res=res,
+                    **r_in_pdal_kwargs,
                 )
         build_raster_vrt(raster_list, out_name)
         reset_region(region)
@@ -881,8 +962,9 @@ def import_vector(file, output_name, extent="region", area=None, column=None):
         if column not in v_info_c:
             grass.fatal(
                 _(
-                    f"The required column <{column}> is not in the <{file}> data."
-                )
+                    f"The required column <{column}> is not in the "
+                    f"<{file}> data.",
+                ),
             )
         if v_info_c[column]["type"] != "INTEGER":
             try:
@@ -914,7 +996,7 @@ def import_vector(file, output_name, extent="region", area=None, column=None):
                 )
             except Exception:
                 grass.fatal(
-                    _(f"Could not convert column <{column}> to INTEGER.")
+                    _(f"Could not convert column <{column}> to INTEGER."),
                 )
     grass.message(_(f"The vector map <{output_name}> is imported."))
 
@@ -929,8 +1011,8 @@ def import_buildings_from_opennrw(output_name, area):
     grass.message(
         _(
             f"Downloading and importing {output_name} building data "
-            "from Open.NRW ..."
-        )
+            "from Open.NRW ...",
+        ),
     )
     buildings = grass.tempname(12)
     rm_vectors.append(buildings)
@@ -951,8 +1033,9 @@ def import_buildings_from_opennrw(output_name, area):
     )
     grass.message(
         _(
-            f"The building vector map from Open.NRW <{output_name}> is imported."
-        )
+            f"The building vector map from Open.NRW <{output_name}> is "
+            "imported.",
+        ),
     )
 
 
@@ -1022,7 +1105,9 @@ def import_raster(data, output_name, resolutions):
             rm_rasters.append(name_bilinear)
             # patch with original to fill nodata along the edges
             grass.run_command(
-                "r.patch", input=f"{name_bilinear},{name_tmp}", output=name
+                "r.patch",
+                input=f"{name_bilinear},{name_tmp}",
+                output=name,
             )
             reset_region(old_region)
 
@@ -1038,15 +1123,18 @@ def import_xyz_from_dir(data, src_res, dest_res, output_name, study_area=None):
         output_name (str): the base name for the output raster
         src_res (float): the resolution of the data in the XYZ file
         dest_res (float): the resolution to resample the raster map
+        study_area (str): the name of the vector map with the study area; if
+            given, only the XYZ files that intersect the study area are
+            imported
     """
     grass.message(f"Importing {output_name} XYZ data from folder ...")
     xyz_raster_names = list()
     if study_area:
         tindex_file = options[f"{output_name}_tindex"]
         # tindex exists and should be used
-        if tindex_file and os.path.isfile(tindex_file):
+        if tindex_file and pathlib.Path(tindex_file).is_file():
             grass.message(
-                _(f"Using tindex <{os.path.basename(tindex_file)}> ...")
+                _(f"Using tindex <{os.path.basename(tindex_file)}> ..."),
             )
             grass.run_command(
                 "v.import",
@@ -1062,10 +1150,14 @@ def import_xyz_from_dir(data, src_res, dest_res, output_name, study_area=None):
             if tindex_file:
                 out_path = tindex_file
             create_tindex(
-                data, f"{output_name}_tindex", type="xyz", out_path=out_path
+                data,
+                f"{output_name}_tindex",
+                type="xyz",
+                out_path=out_path,
             )
         xyz_list = select_location_from_tindex(
-            study_area, f"{output_name}_tindex"
+            study_area,
+            f"{output_name}_tindex",
         )
     else:
         xyz_list = glob(f"{data}/**/*.xyz", recursive=True)
@@ -1090,7 +1182,9 @@ def import_xyz_from_dir(data, src_res, dest_res, output_name, study_area=None):
         for name in xyz_raster_names:
             grass.run_command("g.region", raster=name, res=res, flags="ap")
             cur_r_reg = grass.parse_command(
-                "g.region", flags="ug", raster=name
+                "g.region",
+                flags="ug",
+                raster=name,
             )
             resampled_rast = f"{name.split('@')[0]}_resampled_{res_str}"
             if (
@@ -1118,7 +1212,7 @@ def import_xyz_from_dir(data, src_res, dest_res, output_name, study_area=None):
         # create vrt
         build_raster_vrt(resampled_rasters, f"{output_name}_{res_str}")
         grass.message(
-            _(f"The raster map <{output_name}_{res_str}> is imported.")
+            _(f"The raster map <{output_name}_{res_str}> is imported."),
         )
     reset_region(import_region)
 
@@ -1176,7 +1270,12 @@ def import_xyz(data, src_res, dest_res, output_name):
         east += src_res
         west -= src_res
     grass.run_command(
-        "g.region", n=north, s=south, w=west, e=east, res=src_res
+        "g.region",
+        n=north,
+        s=south,
+        w=west,
+        e=east,
+        res=src_res,
     )
     grass.run_command(
         "r.in.xyz",
@@ -1198,7 +1297,10 @@ def import_xyz(data, src_res, dest_res, output_name):
     # resample data
     if dest_res != src_res:
         grass.run_command(
-            "g.region", vector="study_area", res=dest_res, flags="pa"
+            "g.region",
+            vector="study_area",
+            res=dest_res,
+            flags="pa",
         )
         grass.run_command(
             "r.resamp.interp",
@@ -1222,7 +1324,6 @@ def create_tindex(data_dir, tindex_name, type="tif", out_path=None):
         out_path (str): the output path where to save the tindex
     """
     rm_vectors.append(tindex_name)
-    nulldev = open(os.devnull, "w+")
     if out_path:
         tindex = out_path
     else:
@@ -1267,8 +1368,9 @@ def create_tindex(data_dir, tindex_name, type="tif", out_path=None):
             "-f",
             "GPKG",
         ]
-    ps = grass.Popen(cmd, stdout=nulldev)
-    ps.wait()
+    with pathlib.Path(os.devnull).open("w+", encoding="utf-8") as nulldev:
+        ps = grass.Popen(cmd, stdout=nulldev)
+        ps.wait()
     rm_vectors.append(tindex_name)
     grass.run_command(
         "v.import",
@@ -1298,16 +1400,15 @@ def select_location_from_tindex(study_area, tindex):
     if not grass.find_file(name=f"{tindex}_overlap", element="vector")["file"]:
         grass.fatal(_(f"Selected study area and {tindex} does not overlap."))
 
-    tif_list = list(
+    return list(
         grass.parse_command(
             "v.db.select",
             map=f"{tindex}_overlap",
             columns="location",
             flags="c",
             quiet=True,
-        ).keys()
+        ).keys(),
     )
-    return tif_list
 
 
 @decorator_check_grass_data("group")
@@ -1324,9 +1425,9 @@ def import_raster_from_dir(data, output_name, resolutions, study_area=None):
     if study_area:
         tindex_file = options[f"{output_name}_tindex"]
         # tindex exists and should be used
-        if tindex_file and os.path.isfile(tindex_file):
+        if tindex_file and pathlib.Path(tindex_file).is_file():
             grass.message(
-                _(f"Using tindex <{os.path.basename(tindex_file)}> ...")
+                _(f"Using tindex <{os.path.basename(tindex_file)}> ..."),
             )
             grass.run_command(
                 "v.import",
@@ -1344,7 +1445,8 @@ def import_raster_from_dir(data, output_name, resolutions, study_area=None):
                 out_path = tindex_file
             create_tindex(data, f"{output_name}_tindex", out_path=out_path)
         tif_list = select_location_from_tindex(
-            study_area, f"{output_name}_tindex"
+            study_area,
+            f"{output_name}_tindex",
         )
     else:
         tif_list = glob(f"{data}/**/*.tif", recursive=True)
@@ -1374,15 +1476,23 @@ def import_raster_from_dir(data, output_name, resolutions, study_area=None):
             raster_list = [
                 x
                 for x in grass.parse_command(
-                    "i.group", flags="lg", group=name, quiet=True
+                    "i.group",
+                    flags="lg",
+                    group=name,
+                    quiet=True,
                 )
             ]
             grass.run_command(
-                "g.region", raster=raster_list[0], res=res, flags="ap"
+                "g.region",
+                raster=raster_list[0],
+                res=res,
+                flags="ap",
             )
             for raster in raster_list:
                 cur_r_reg = grass.parse_command(
-                    "g.region", flags="ug", raster=raster
+                    "g.region",
+                    flags="ug",
+                    raster=raster,
                 )
                 resampled_rast = f"{raster.split('@')[0]}_resampled_{res_str}"
                 if (
@@ -1420,7 +1530,7 @@ def import_raster_from_dir(data, output_name, resolutions, study_area=None):
         }
         bands = [rast.split("@")[0].split(".")[1] for rast in raster_list]
         for band in bands:
-            raster_of_band = [
+            raster_of_band = next(
                 x.split(",")
                 for x in grass.parse_command(
                     "g.list",
@@ -1428,12 +1538,14 @@ def import_raster_from_dir(data, output_name, resolutions, study_area=None):
                     pattern=f"{output_name}_*.{band}_resampled_{res_str}",
                     separator="comma",
                 )
-            ][0]
+            )
             band_out = f"{output_name}_{band_mapping[band]}_{res_str}"
             build_raster_vrt(raster_of_band, band_out)
             grass.message(_(f"The raster map <{band_out}> is imported."))
             grass.run_command(
-                "i.group", group=f"{output_name}_{res_str}", input=band_out
+                "i.group",
+                group=f"{output_name}_{res_str}",
+                input=band_out,
             )
 
     reset_region(rimport_region)
@@ -1480,7 +1592,7 @@ def import_data(data, dataimport_type, output_name, res=None):
             )
     elif dataimport_type == "rasterORxyz":
         if options[data]:
-            if os.path.isdir(options[data]):
+            if pathlib.Path(options[data]).is_dir():
                 import_xyz_from_dir(
                     options[data],
                     float(options["dtm_resolution"]),
@@ -1497,38 +1609,47 @@ def import_data(data, dataimport_type, output_name, res=None):
                 )
             elif options[data].endswith(".tif"):
                 import_raster(
-                    options[data], output_name=output_name, resolutions=res
+                    options[data],
+                    output_name=output_name,
+                    resolutions=res,
                 )
             else:
                 grass.fatal(
                     _(
                         f"The <{data}> raster file can not be imported; wrong "
-                        "extension. Use a .xyz or .tif file."
-                    )
+                        "extension. Use a .xyz or .tif file.",
+                    ),
                 )
     elif dataimport_type == "lazdir":
-        import_laz(
-            options[data],
-            output_name=output_name,
-            resolutions=res,
-            study_area="study_area",
-        )
+        if options[data]:
+            import_laz(
+                options[data],
+                output_name=output_name,
+                resolutions=res,
+                study_area="study_area",
+            )
+    elif dataimport_type == "ndsm":
+        if options["ndsm_file"]:
+            import_raster(
+                options["ndsm_file"],
+                output_name=output_name,
+                resolutions=res,
+            )
     elif dataimport_type in [
         "dop_ndvi",
         "dop_ndvi_scaled",
         "top_ndvi",
         "top_ndvi_scaled",
-        "ndsm",
     ]:
         # calculation types nothing to import
         pass
     else:
         grass.warning(
-            _(f"Import of data type <{dataimport_type}> not yet supported.")
+            _(f"Import of data type <{dataimport_type}> not yet supported."),
         )
 
 
-def compute_data(compute_type, output_name, resolutions=[0.1]):
+def compute_data(compute_type, output_name, resolutions=None):
     """The function to compute data; e.g. computing the NDVI of DOPs or TOPs
     or the nDSM
     compute_type (str): the name of the computing type e.g. dop_ndvi, ndsm,
@@ -1537,8 +1658,10 @@ def compute_data(compute_type, output_name, resolutions=[0.1]):
     resolutions (list of float): a list of resolution values where the
                                  output should be resamped to
     """
+    if resolutions is None:
+        resolutions = [0.1]
     if compute_type in ["dop_ndvi", "dop_ndvi_scaled"]:
-        scaled = True if "scaled" in compute_type else False
+        scaled = "scaled" in compute_type
         for res in resolutions:
             compute_ndvi(
                 f"dop_nir_{get_res_str(res)}",
@@ -1547,7 +1670,7 @@ def compute_data(compute_type, output_name, resolutions=[0.1]):
                 scaled=scaled,
             )
     elif compute_type in ["top_ndvi", "top_ndvi_scaled"]:
-        scaled = True if "scaled" in compute_type else False
+        scaled = "scaled" in compute_type
         for res in resolutions:
             compute_ndvi(
                 f"top_nir_{get_res_str(res)}",
@@ -1556,11 +1679,16 @@ def compute_data(compute_type, output_name, resolutions=[0.1]):
                 scaled=scaled,
             )
     elif compute_type == "ndsm":
+        if options["ndsm_file"]:
+            return
+        if not options["dsm_dir"]:
+            grass.message(_("No DSM given, the nDSM is not computed"))
+            return
         for res in resolutions:
             dtm = f"dtm_{get_res_str(res)}"
             kwargs = {
                 "dsm": f"dsm_{get_res_str(res)}",
-                "output_name": output_name,
+                "output_name": f"{output_name}_{get_res_str(res)}",
                 "dtm": dtm,
             }
             # download DTM
@@ -1577,8 +1705,8 @@ def compute_data(compute_type, output_name, resolutions=[0.1]):
 
 
 def main():
-    global orig_region, rm_rasters, rm_groups, rm_vectors, rm_files, tmp_dir
-    global rm_regions, nprocs
+    """Main function of m.import.rvr"""
+    global orig_region, tmp_dir, nprocs
 
     types = options["type"].split(",")
     if options["dtm_dir"]:
@@ -1595,12 +1723,15 @@ def main():
     grass.run_command("g.region", save=orig_region)
 
     # check if needed addons are installed
-    check_addon("r.import.ndsm_nrw", "/path/to/r.import.ndsm_nrw")
-    check_addon(
-        "r.dtm.import.nw",
-        "https://github.com/mundialis/r.dem.import",
-        "r.dem.import",
-    )
+    if options["dsm_dir"]:
+        check_addon("r.in.pdal.worker", "/path/to/r.in.pdal.worker")
+        if not options["ndsm_file"]:
+            check_addon("r.import.ndsm_nrw", "/path/to/r.import.ndsm_nrw")
+            check_addon(
+                "r.dtm.import.nw",
+                "https://github.com/mundialis/r.dem.import",
+                "r.dem.import",
+            )
 
     # check if needed paths to data are set
     grass.message(_("Checking input parameters ..."))
@@ -1610,10 +1741,11 @@ def main():
     if flags["c"]:
         grass.message(
             _(
-                "Only the data are checked. For import do not set the '-c' flag."
-            )
+                "Only the data are checked. For import do not set the "
+                "'-c' flag.",
+            ),
         )
-        exit(0)
+        sys.exit(0)
 
     grass.message(_("Importing needed data sets ..."))
     # importing area and set region to area
@@ -1624,6 +1756,10 @@ def main():
     # import other data sets
     for ptype in types:
         for data, val in needed_datasets[ptype].items():
+            if data == "dtm" and not (
+                options["dsm_dir"] or options["ndsm_file"]
+            ):
+                continue
             import_data(val[3], val[4], data, val[0])
 
     grass.message(_("Compute needed data sets ..."))
