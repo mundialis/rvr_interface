@@ -28,7 +28,8 @@ def _setup_inputs(xy_session):
     gs.run_command(
         "r.mapcalc",
         expression=(
-            "trees = if(row() >= 8 && row() <= 12 && col() >= 8 && col() <= 12, 2, null())"
+            "trees = if(row() >= 8 && row() <= 12 && col() >= 8 && col() <= 12,"
+            " 2, null())"
         ),
         env=xy_session.env,
         overwrite=True,
@@ -37,8 +38,9 @@ def _setup_inputs(xy_session):
     gs.run_command(
         "r.mapcalc",
         expression=(
-            "ndvi = if(row() >= 8 && row() <= 12 && col() >= 8 && col() <= 12, 200, "
-            "if(row() >= 6 && row() <= 14 && col() >= 6 && col() <= 14, 180, 30))"
+            "ndvi = if(row() >= 8 && row() <= 12 && col() >= 8 && col() <= 12, "
+            "200, if(row() >= 6 && row() <= 14 && col() >= 6 && col() <= 14, "
+            "180, 30))"
         ),
         env=xy_session.env,
         overwrite=True,
@@ -91,12 +93,14 @@ def _setup_inputs(xy_session):
 
 
 def test_interface(xy_session):
+    """Validate the addon interface is installed."""
     require_addon("r.trees.mltrain")
     interface = module_interface("r.trees.mltrain", xy_session)
     assert interface["ndvi_threshold"] or "ndvi_threshold" in interface
 
 
 def test_mltrain(xy_session, tmp_path):
+    """Run the ML training pipeline on synthetic data."""
     _setup_inputs(xy_session)
     model_file = tmp_path / "model.gz"
     gs.run_command(

@@ -32,8 +32,9 @@ def _setup_inputs(xy_session, tmp_path):
     gs.run_command(
         "r.mapcalc",
         expression=(
-            "ndsm = if(row() >= 5 && row() <= 9 && col() >= 5 && col() <= 9, 15, "
-            "if(row() >= 15 && row() <= 19 && col() >= 15 && col() <= 19, 12, 0))"
+            "ndsm = if(row() >= 5 && row() <= 9 && col() >= 5 && col() <= 9, "
+            "15, if(row() >= 15 && row() <= 19 && col() >= 15 && col() <= 19, "
+            "12, 0))"
         ),
         env=xy_session.env,
         overwrite=True,
@@ -64,6 +65,7 @@ def _setup_inputs(xy_session, tmp_path):
 
 
 def test_interface(xy_session):
+    """Validate the addon interface is installed."""
     require_addon("v.trees.species")
     interface = module_interface("v.trees.species", xy_session)
     assert interface["treecrowns"]
@@ -71,6 +73,7 @@ def test_interface(xy_session):
 
 
 def test_species(xy_session, tmp_path):
+    """Run tree-species classification on synthetic spectral inputs."""
     _setup_inputs(xy_session, tmp_path)
     gs.run_command(
         "v.trees.species",

@@ -22,17 +22,20 @@ from conftest import module_interface, require_addon
 
 @pytest.fixture(scope="module")
 def addon():
+    """Fixture ensuring m.import.rvr is installed."""
     require_addon("m.import.rvr")
     return "m.import.rvr"
 
 
 def test_interface(addon, xy_session):
+    """Validate the addon interface is installed."""
     interface = module_interface(addon, xy_session)
     assert interface["type"]
     assert interface["area"]
 
 
 def test_check_ok(addon, xy_session, tmp_path):
+    """Run check mode with stub input files."""
     dop_dir = tmp_path / "dop"
     dsm_dir = tmp_path / "dsm"
     dop_dir.mkdir()
@@ -55,6 +58,7 @@ def test_check_ok(addon, xy_session, tmp_path):
         ],
         env=xy_session.env,
         capture_output=True,
+        check=False,
         text=True,
         timeout=180,
     )
@@ -63,6 +67,7 @@ def test_check_ok(addon, xy_session, tmp_path):
 
 
 def test_check_missing_fnk_data(addon, xy_session, tmp_path):
+    """Run check mode with missing mandatory FNK input."""
     dop_dir = tmp_path / "dop"
     dsm_dir = tmp_path / "dsm"
     dop_dir.mkdir()
@@ -81,6 +86,7 @@ def test_check_missing_fnk_data(addon, xy_session, tmp_path):
         ],
         env=xy_session.env,
         capture_output=True,
+        check=False,
         text=True,
         timeout=180,
     )

@@ -30,8 +30,10 @@ def _setup_inputs(xy_session, tmp_path):
     gs.run_command(
         "r.mapcalc",
         expression=(
-            "ndsm = if((row() - 10) * (row() - 10) + (col() - 10) * (col() - 10) < 9, 15, "
-            "if((row() - 20) * (row() - 20) + (col() - 20) * (col() - 20) < 9, 12, 0))"
+            "ndsm = if((row() - 10) * (row() - 10) + "
+            "(col() - 10) * (col() - 10) < 9, 15, "
+            "if((row() - 20) * (row() - 20) + "
+            "(col() - 20) * (col() - 20) < 9, 12, 0))"
         ),
         env=xy_session.env,
         overwrite=True,
@@ -40,6 +42,7 @@ def _setup_inputs(xy_session, tmp_path):
 
 
 def test_interface(xy_session):
+    """Validate the addon interface is installed."""
     require_addon("r.trees.peaks")
     interface = module_interface("r.trees.peaks", xy_session)
     assert interface["forms_res"]
@@ -47,6 +50,7 @@ def test_interface(xy_session):
 
 
 def test_peaks(xy_session, tmp_path):
+    """Run tree-peak detection on synthetic nDSM input."""
     _setup_inputs(xy_session, tmp_path)
     gs.run_command(
         "r.trees.peaks",

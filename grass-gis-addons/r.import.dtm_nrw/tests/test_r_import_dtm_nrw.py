@@ -24,11 +24,13 @@ from conftest import module_interface, require_addon
 
 @pytest.fixture(scope="module")
 def addon():
+    """Fixture ensuring r.import.dtm_nrw is installed."""
     require_addon("r.import.dtm_nrw")
     return "r.import.dtm_nrw"
 
 
 def test_interface(addon, xy_session):
+    """Validate the addon interface is installed."""
     interface = module_interface(addon, xy_session)
     assert interface["output"]
     assert not interface["directory"]
@@ -42,6 +44,7 @@ def test_fails_outside_nrw(addon, xy_session, tmp_path):
         [addon, "output=out", f"directory={tmp_path}"],
         env=xy_session.env,
         capture_output=True,
+        check=False,
         text=True,
         timeout=120,
     )

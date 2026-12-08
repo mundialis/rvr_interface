@@ -27,6 +27,7 @@ MODULE = "r.import.ndsm_nrw"
 
 
 def test_interface(xy_session):
+    """Validate the addon interface is installed."""
     require_addon(MODULE)
     params = module_interface(MODULE, xy_session)
     assert params["dsm"]
@@ -42,7 +43,10 @@ def test_ndsm_calculation(xy_session):
 
     # DSM: a flat surface with an elevated block in the middle
     tools.r_mapcalc(
-        expression="dsm = 5 + if(row() > 10 && row() < 20 && col() > 10 && col() < 20, 10, 0)"
+        expression=(
+            "dsm = 5 + if(row() > 10 && row() < 20 && col() > 10 && "
+            "col() < 20, 10, 0)"
+        )
     )
     tools.r_mapcalc(expression="dtm = 5")
     gs.run_command(

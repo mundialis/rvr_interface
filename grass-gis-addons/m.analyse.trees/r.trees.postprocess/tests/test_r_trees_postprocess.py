@@ -33,7 +33,8 @@ def _setup_inputs(xy_session):
     gs.run_command(
         "r.mapcalc",
         expression=(
-            "tree_pixels = if(row() > 8 && row() < 16 && col() > 8 && col() < 16, 0, null())"
+            "tree_pixels = if(row() > 8 && row() < 16 && col() > 8 && "
+            "col() < 16, 0, null())"
         ),
         env=xy_session.env,
         overwrite=True,
@@ -50,6 +51,7 @@ def _setup_inputs(xy_session):
 
 
 def test_interface(xy_session):
+    """Validate the addon interface is installed."""
     require_addon("r.trees.postprocess")
     interface = module_interface("r.trees.postprocess", xy_session)
     assert interface["area_threshold"]
@@ -57,6 +59,7 @@ def test_interface(xy_session):
 
 
 def test_postprocess_nn(xy_session):
+    """Run NN post-processing on synthetic tree-pixel input."""
     _setup_inputs(xy_session)
     gs.run_command(
         "r.trees.postprocess",

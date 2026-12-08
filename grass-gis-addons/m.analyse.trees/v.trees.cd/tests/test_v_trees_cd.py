@@ -5,7 +5,8 @@ Test groups:
   'diff_min_size'
 - Change detection between tree input and reference maps:
   - Input contains two tree polygons (one shared at (2,2), one new at (20,20))
-  - Reference contains two tree polygons (same shared at (2,2), one old at (15,15))
+  - Reference contains two tree polygons
+    (same shared at (2,2), one old at (15,15))
   - Verifies the addon identifies changes and outputs vectors for trees
     present only in input ("trees_difference_only_tree_objects") and
     only in reference ("trees_difference_only_reference_trees")
@@ -27,6 +28,7 @@ from conftest import (
 
 
 def test_interface(xy_session):
+    """Validate the addon interface is installed."""
     require_addon("v.trees.cd")
     require_addon("v.trees.cd.worker")
     interface = module_interface("v.trees.cd", xy_session)
@@ -35,6 +37,7 @@ def test_interface(xy_session):
 
 
 def test_change_detection(xy_session, tmp_path):
+    """Run tree change detection on synthetic crown vectors."""
     # shared tree (2,2), tree only in input (20,20), tree only in
     # reference (15,15)
     create_vector_areas(

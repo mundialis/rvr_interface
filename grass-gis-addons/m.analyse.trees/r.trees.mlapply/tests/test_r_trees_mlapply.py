@@ -35,7 +35,10 @@ from conftest import (
 def _setup_inputs(xy_session, tmp_path):
     gs.run_command(
         "r.mapcalc",
-        expression="trees = if(row() >= 8 && row() <= 12 && col() >= 8 && col() <= 12, 2, 1)",
+        expression=(
+            "trees = if(row() >= 8 && row() <= 12 && col() >= 8 && col() <= 12,"
+            " 2, 1)"
+        ),
         env=xy_session.env,
         overwrite=True,
     )
@@ -84,6 +87,7 @@ def _train_model(xy_session, model_file):
 
 
 def test_interface(xy_session):
+    """Validate the addon interface is installed."""
     require_addon("r.trees.mlapply")
     require_addon("r.trees.mlapply.worker")
     interface = module_interface("r.trees.mlapply", xy_session)
@@ -92,6 +96,7 @@ def test_interface(xy_session):
 
 
 def test_mlapply(xy_session, tmp_path):
+    """Run the full ML apply pipeline on synthetic data."""
     _setup_inputs(xy_session, tmp_path)
     model_file = tmp_path / "model.gz"
     _train_model(xy_session, model_file)

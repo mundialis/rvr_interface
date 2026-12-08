@@ -36,7 +36,10 @@ def _setup_inputs(xy_session, tmp_path):
     tools = xy_session.tools
     gs.run_command(
         "r.mapcalc",
-        expression="ndsm = if(row() > 2 && row() < 27 && col() > 2 && col() < 27, 4 + int((col() - 3) / 6), 0)",
+        expression=(
+            "ndsm = if(row() > 2 && row() < 27 && col() > 2 && col() < 27, "
+            "4 + int((col() - 3) / 6), 0)"
+        ),
         env=xy_session.env,
         overwrite=True,
     )
@@ -52,17 +55,20 @@ def _setup_inputs(xy_session, tmp_path):
 
 
 def test_interface():
+    """Validate the addon interface is installed."""
     require_addon("r.extract.buildings")
     require_addon("r.extract.buildings.worker")
 
 
 def test_interface_params(xy_session):
+    """Validate required interface parameters."""
     interface = module_interface("r.extract.buildings", xy_session)
     assert interface["fnk_column"]
     assert interface["min_size"]
 
 
 def test_extract_buildings(xy_session, tmp_path):
+    """Run building extraction on synthetic nDSM/NDVI inputs."""
     ndsm, ndvi = _setup_inputs(xy_session, tmp_path)
     # NOTE: no quiet=True here! r.extract.buildings spawns worker modules
     # and parses their message stream for the "Output is: <map>" line; the

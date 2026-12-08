@@ -31,6 +31,7 @@ from conftest import (
 
 
 def test_interface(xy_session):
+    """Validate the addon interface is installed."""
     require_addon("v.trees.param")
     require_addon("v.trees.param.worker")
     interface = module_interface("v.trees.param", xy_session)
@@ -40,11 +41,13 @@ def test_interface(xy_session):
 
 
 def test_parameters(xy_session, tmp_path):
+    """Run tree-parameter calculation on synthetic nDSM/NDVI inputs."""
     gs.run_command(
         "r.mapcalc",
         expression=(
-            "ndsm = if(row() >= 4 && row() <= 8 && col() >= 4 && col() <= 8, 15, "
-            "if(row() >= 14 && row() <= 18 && col() >= 14 && col() <= 18, 12, 0))"
+            "ndsm = if(row() >= 4 && row() <= 8 && col() >= 4 && col() <= 8, "
+            "15, if(row() >= 14 && row() <= 18 && col() >= 14 && col() <= 18, "
+            "12, 0))"
         ),
         env=xy_session.env,
         overwrite=True,

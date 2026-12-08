@@ -31,6 +31,7 @@ from conftest import (
 
 
 def test_interface(xy_session):
+    """Validate the addon interface is installed."""
     require_addon("v.cd.areas")
     require_addon("v.cd.areas.worker")
     interface = module_interface("v.cd.areas", xy_session)
@@ -39,6 +40,7 @@ def test_interface(xy_session):
 
 
 def test_change_detection(xy_session, tmp_path):
+    """Run change detection on synthetic building vectors."""
     # reference contains a building that the 'new' state no longer has
     create_vector_areas(
         xy_session,

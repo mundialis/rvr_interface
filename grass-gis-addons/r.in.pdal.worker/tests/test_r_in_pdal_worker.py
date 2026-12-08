@@ -28,6 +28,7 @@ from conftest import module_interface, raster_exists, require_addon
 
 @pytest.fixture(scope="module")
 def addon():
+    """Fixture ensuring r.in.pdal.worker is installed."""
     require_addon("r.in.pdal.worker")
     return "r.in.pdal.worker"
 
@@ -40,9 +41,11 @@ def _write_laz(tmp_path, name="points.laz"):
     csv_path = tmp_path / "points.csv"
     with open(csv_path, "w") as file:
         file.write("X,Y,Z\n")
-        for row in range(5):
-            for col in range(5):
-                file.write(f"{col},{row},{row + col + 1}\n")
+        file.writelines(
+            f"{col},{row},{row + col + 1}\n"
+            for row in range(5)
+            for col in range(5)
+        )
     laz_path = tmp_path / name
     pipeline = {
         "pipeline": [
@@ -69,12 +72,14 @@ def _write_laz(tmp_path, name="points.laz"):
 
 
 def test_interface(addon, xy_session):
+    """Validate the addon interface is installed."""
     interface = module_interface(addon, xy_session)
     assert interface["res"]
     assert not interface["new_mapset"]
 
 
 def test_pdal_input(addon, xy_session, tmp_path):
+    """Run LAZ import as a DSM raster."""
     laz_path = _write_laz(tmp_path)
     gs.run_command(
         addon,

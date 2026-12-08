@@ -32,7 +32,8 @@ def _setup_inputs(xy_session, tmp_path):
     gs.run_command(
         "r.mapcalc",
         expression=(
-            "ndsm = if(row() > 2 && row() < 27 && col() > 2 && col() < 27, 8, 0)"
+            "ndsm = if(row() > 2 && row() < 27 && col() > 2 && col() < 27, "
+            "8, 0)"
         ),
         env=xy_session.env,
         overwrite=True,
@@ -59,6 +60,7 @@ def _setup_inputs(xy_session, tmp_path):
 
 
 def test_interface(xy_session):
+    """Validate the addon interface is installed."""
     require_addon("r.extract.greenroofs")
     require_addon("r.extract.greenroofs.worker")
     interface = module_interface("r.extract.greenroofs", xy_session)
@@ -68,6 +70,7 @@ def test_interface(xy_session):
 
 
 def test_greenroofs(xy_session, tmp_path):
+    """Run green-roof extraction on synthetic spectral inputs."""
     _setup_inputs(xy_session, tmp_path)
     gs.run_command(
         "r.extract.greenroofs",

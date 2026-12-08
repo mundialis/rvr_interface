@@ -50,6 +50,7 @@ def _setup_inputs(xy_session, tmp_path):
 
 
 def test_interface(xy_session):
+    """Validate the addon interface is installed."""
     require_addon("r.trees.thresholds")
     interface = module_interface("r.trees.thresholds", xy_session)
     assert interface["ndsm_threshold"]
@@ -57,6 +58,7 @@ def test_interface(xy_session):
 
 
 def test_thresholds(xy_session, tmp_path):
+    """Run NDVI/NIR threshold estimation on synthetic forest data."""
     _setup_inputs(xy_session, tmp_path)
     out = gs.read_command(
         "r.trees.thresholds",
