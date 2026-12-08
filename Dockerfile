@@ -9,12 +9,12 @@ RUN /usr/bin/python3 -m venv --system-site-packages /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 RUN python3 -m ensurepip && pip3 install --upgrade pip pep517 wheel
 
-# -- install external dependencies
+# Install external dependencies:
 # albumentations requires opencv, which itself installs ffmpeg
 # but ffmpeg contains vulnerabilites and is not needed
 # thus install with --no-binary (i.e. no precompiled wheel, but from source)
 # and disable ffmpeg in the build
-# NOTE: need pinned numpy version (to be compatible with pytorch_lightning/torch)
+# NOTE: need pinned numpy version (1.26.4, to be compatible with pytorch_lightning/torch)
 #       thus also pin version for opencv-python-headless with last
 #       compatible numpy 1.x version
 #       (otherwise no-binary build of opencv-python-headless
@@ -60,7 +60,7 @@ RUN python3 -m ensurepip && pip3 install --upgrade pip pep517 wheel
 # set GRASS_ADDON_BASE
 ENV GRASS_ADDON_BASE=/usr/local/grass
 
-# install Python dependencies
+# install external dependencies
 # opencv-python-headless is installed from the wheel created in the first stage
 RUN pip3 install --no-cache-dir /wheels/opencv_python_headless-*.whl
 # do not use scikit-learn >=1.6 because it introduced breaking changes incompatible with r.learn.ml2
