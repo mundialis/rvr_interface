@@ -53,7 +53,8 @@ import pathlib
 # spawned by the tests. The core GRASS modules are already added to the
 # session PATH by ``gs.setup.init()``, the addons are not.
 _GRASS_ADDON_BASE = os.environ.get(
-    "GRASS_ADDON_BASE", pathlib.Path("~/.grass8/addons").expanduser(),
+    "GRASS_ADDON_BASE",
+    pathlib.Path("~/.grass8/addons").expanduser(),
 )
 if pathlib.Path(_GRASS_ADDON_BASE).is_dir():
     os.environ["GRASS_ADDON_BASE"] = _GRASS_ADDON_BASE
@@ -80,7 +81,13 @@ def xy_session(tmp_path):
         # set a valid region before Tools() so that its cleanup at context
         # exit can restore it
         gs.run_command(
-            "g.region", s=0, n=30, w=0, e=30, res=1, env=session.env,
+            "g.region",
+            s=0,
+            n=30,
+            w=0,
+            e=30,
+            res=1,
+            env=session.env,
         )
         # GRASS wraps long module messages at the terminal width; some
         # addons (e.g. r.extract.buildings) parse the message stream of
