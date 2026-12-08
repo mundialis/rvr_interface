@@ -24,7 +24,7 @@ RUN python3 -m ensurepip && pip3 install --no-cache-dir --upgrade pip pep517 whe
 # NOTE: for installation of OpenCV 4.11 certain scikit-build with cmake needed
 #       thus first explicitly install it
 ENV ENABLE_HEADLESS=1 CMAKE_ARGS="-DWITH_FFMPEG=OFF"
-# hadolint ignore=DL3008
+# hadolint ignore=DL3013
 RUN pip3 install --no-cache-dir "scikit-build<0.19" cmake setuptools wheel numpy==1.26.4 \
  && pip3 wheel --no-cache-dir --no-build-isolation --no-deps -w  /wheels \
     --no-binary opencv-python-headless opencv-python-headless==4.11.0.86
