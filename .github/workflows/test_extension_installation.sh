@@ -2,7 +2,7 @@
 
 # test script for Alpine docker with GRASS GIS
 # local test:
-#   docker run -it -v .:/src --rm osgeo/grass-gis:releasebranch_8_3-alpine bash /src/test_extension_installation.sh 
+#   docker run -it -v .:/src --rm osgeo/grass-gis:releasebranch_8_3-alpine bash /src/test_extension_installation.sh
 
 # fail on non-zero return code from a subprocess
 set -e
@@ -16,7 +16,8 @@ pip3 install pyproj==3.7.1
 pip install -r /src/grass-gis-addons/requirements.txt
 
 # loop over existing addons
-for addon in $(ls -1 /src/grass-gis-addons/*/Makefile | cut -d'/' -f4) ; do
+for makefile in /src/grass-gis-addons/*/Makefile ; do
+    addon=$(basename "$(dirname "$makefile")")
     echo "Testing installation of addon <$addon>...:"
-    grass --tmp-location epsg:25832 --exec g.extension $addon url=/src/grass-gis-addons/$addon/
+    grass --tmp-location epsg:25832 --exec g.extension "$addon" url="/src/grass-gis-addons/$addon/"
 done

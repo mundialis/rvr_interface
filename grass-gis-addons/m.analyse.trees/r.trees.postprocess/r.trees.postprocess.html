@@ -1,8 +1,8 @@
 <h2>DESCRIPTION</h2>
 
-<em>r.trees.postprocess</em> generates single tree delineations from 
+<em>r.trees.postprocess</em> generates single tree delineations from
 tree pixels and geomorphological peaks. The tree pixels are either the result
-of a random forest (RF) model to detect trees, see 
+of a random forest (RF) model to detect trees, see
 <em>r.trees.mltrain</em> and <em>r.trees.mlapply</em>.
 Or the output of a neural network (NN) model for tree detection,
 see <a href="https://github.com/mundialis/m.neural_network">m.neural_network</a>.
@@ -30,7 +30,7 @@ r.trees.postprocess tree_pixels=mltrees \
                     nir_threshold=130 \
                     ndsm_threshold=1 \
                     slopep75_threshold=70 \
-                    area_threshold=5 
+                    area_threshold=5
 </pre></div>
 
 <h3>Generation of single tree delineations from tree pixels generated with NN approach.</h3>

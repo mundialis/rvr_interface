@@ -143,73 +143,95 @@ import os
 import re
 import shutil
 import sys
+import pathlib
+import contextlib
 from uuid import uuid4
 
 import grass.script as grass
 from grass.pygrass.modules import Module, ParallelModuleQueue
 from grass.pygrass.utils import get_lib_path
 
+# module import library
+path = get_lib_path(
+    modname="m.analyse.buildings",
+    libname="analyse_buildings_lib",
+)
+if path is None:
+    grass.fatal("Unable to find the analyse buildings library directory")
+sys.path.append(path)
+try:
+    from analyse_buildings_lib import (
+        create_grid,
+        get_bins,
+        get_percentile,
+        set_nprocs,
+        test_memory,
+        verify_mapsets,
+    )
+except Exception:
+    grass.fatal("m.analyse.buildings library is not installed")
 
 # initialize global vars
 rm_rasters = []
 rm_vectors = []
 rm_groups = []
 rm_dirs = []
-tmp_mask_old = None
-orig_region = None
+TMP_MASK_OLD = None
+ORIG_REGION = None
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmrast in rm_rasters:
-        if grass.find_file(name=rmrast, element="cell")["file"]:
-            grass.run_command("g.remove", type="raster", name=rmrast, **kwargs)
-    for rmv in rm_vectors:
-        if grass.find_file(name=rmv, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmv, **kwargs)
-    for rmgroup in rm_groups:
-        if grass.find_file(name=rmgroup, element="group")["file"]:
-            grass.run_command("g.remove", type="group", name=rmgroup, **kwargs)
-    for rmdir in rm_dirs:
-        if os.path.isdir(rmdir):
-            shutil.rmtree(rmdir)
-    if orig_region is not None:
-        if grass.find_file(name=orig_region, element="windows")["file"]:
-            grass.run_command("g.region", region=orig_region)
+    """Remove temporary data and restore the original region and mask"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmrast in rm_rasters:
+            if grass.find_file(name=rmrast, element="cell")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="raster",
+                    name=rmrast,
+                    **kwargs,
+                )
+        for rmv in rm_vectors:
+            if grass.find_file(name=rmv, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmv,
+                    **kwargs,
+                )
+        for rmgroup in rm_groups:
+            if grass.find_file(name=rmgroup, element="group")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="group",
+                    name=rmgroup,
+                    **kwargs,
+                )
+        for rmdir in rm_dirs:
+            if pathlib.Path(rmdir).is_dir():
+                shutil.rmtree(rmdir)
+        if (
+            ORIG_REGION is not None
+            and grass.find_file(name=ORIG_REGION, element="windows")["file"]
+        ):
+            grass.run_command("g.region", region=ORIG_REGION)
             grass.run_command(
-                "g.remove", type="region", name=orig_region, **kwargs
+                "g.remove",
+                type="region",
+                name=ORIG_REGION,
+                **kwargs,
             )
     if grass.find_file(name="MASK", element="cell")["file"]:
-        try:
+        with contextlib.suppress(Exception):
             grass.run_command("r.mask", flags="r", quiet=True)
-        except Exception:
-            pass
     # reactivate potential old mask
-    if tmp_mask_old:
-        grass.run_command("r.mask", raster=tmp_mask_old, quiet=True)
+    if TMP_MASK_OLD:
+        grass.run_command("r.mask", raster=TMP_MASK_OLD, quiet=True)
 
 
 def main():
-    global rm_rasters, tmp_mask_old, rm_vectors, rm_groups, rm_dirs, orig_region
-
-    path = get_lib_path(
-        modname="m.analyse.buildings", libname="analyse_buildings_lib"
-    )
-    if path is None:
-        grass.fatal("Unable to find the analyse buildings library directory")
-    sys.path.append(path)
-    try:
-        from analyse_buildings_lib import (
-            create_grid,
-            get_bins,
-            get_percentile,
-            set_nprocs,
-            test_memory,
-            verify_mapsets,
-        )
-    except Exception:
-        grass.fatal("m.analyse.buildings library is not installed")
+    """Main function of r.extract.buildings"""
 
     ndsm = options["ndsm"]
     ndvi = options["ndvi_raster"]
@@ -241,7 +263,10 @@ def main():
         fnk_codes_trees = ["400", "410", "420", "431", "432", "441", "472"]
         fnk_codes_mask = " ".join(fnk_codes_trees)
         grass.run_command(
-            "r.mask", raster=fnk_rast, maskcats=fnk_codes_mask, quiet=True
+            "r.mask",
+            raster=fnk_rast,
+            maskcats=fnk_codes_mask,
+            quiet=True,
         )
 
         # get NDVI statistics
@@ -254,8 +279,9 @@ def main():
     else:
         grass.fatal(
             _(
-                "The parameter <used_thresh> has to be <ndvi_thresh> or <ndvi_perc>!"
-            )
+                "The parameter <used_thresh> has to be <ndvi_thresh>",
+                "or <ndvi_perc>!",
+            ),
         )
 
     # Creating tiles
@@ -285,7 +311,9 @@ def main():
             # Module
             new_mapset = f"tmp_mapset_apply_extraction_{tile}_{uuid4()}"
             mapset_path = os.path.join(
-                gisenv["GISDBASE"], gisenv["LOCATION_NAME"], new_mapset
+                gisenv["GISDBASE"],
+                gisenv["LOCATION_NAME"],
+                new_mapset,
             )
             rm_dirs.append(mapset_path)
             bu_output = f"buildings_{tile}_{os.getpid()}"
@@ -330,7 +358,7 @@ def main():
                 # exception
                 errmsg = proc.outputs["stderr"].value.strip()
                 grass.fatal(
-                    _(f"\nERROR by processing <{proc.get_bash()}>: {errmsg}")
+                    _(f"\nERROR by processing <{proc.get_bash()}>: {errmsg}"),
                 )
     # print all logs of successfully run modules ordered by module as GRASS
     # message
@@ -426,7 +454,9 @@ def main():
 
     elif len(output_list) == 1:
         grass.run_command(
-            "g.copy", vector=f"{output_list[0]},{buildings_cats}", quiet=True
+            "g.copy",
+            vector=f"{output_list[0]},{buildings_cats}",
+            quiet=True,
         )
 
     # filter by shape and size
@@ -490,7 +520,7 @@ def main():
             input=ndsm,
             bins=bins,
             quiet=True,
-        ).keys()
+        ).keys(),
     )
     quants = [item.split(":")[2] for item in quants_raw]
     grass.message(_(f'The percentiles are: {(", ").join(quants)}'))
@@ -511,7 +541,10 @@ def main():
     segment_group = f"segment_group_{os.getpid()}"
     rm_groups.append(segment_group)
     grass.run_command(
-        "i.group", group=segment_group, input=trans_ndsm_mask, quiet=True
+        "i.group",
+        group=segment_group,
+        input=trans_ndsm_mask,
+        quiet=True,
     )
 
     segmented_ndsm_buildings = f"seg_ndsm_buildings_{os.getpid()}"
@@ -589,7 +622,7 @@ def main():
     min_col = f"{col_prefix}_min"
     max_col = f"{col_prefix}_max"
     av_col = f"{col_prefix}_av"
-    stddev_col = f"{col_prefix}_sd"  #
+    stddev_col = f"{col_prefix}_sd"
     median_col = f"{col_prefix}_med"
     perc_col = f"{col_prefix}_p95"
     grass.run_command(

@@ -107,10 +107,23 @@ import os
 import sys
 import atexit
 import math
+import pathlib
 
 import grass.script as grass
 from grass.pygrass.utils import get_lib_path
 
+# import module library
+path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
+if path is None:
+    grass.fatal("Unable to find the analyse trees library directory.")
+sys.path.append(path)
+try:
+    from analyse_trees_lib import (
+        freeRAM,
+        switch_to_new_mapset,
+    )
+except Exception:
+    grass.fatal("analyse_trees_lib missing.")
 
 # initialize global vars
 rm_rasters = []
@@ -118,19 +131,33 @@ treetrunk_SQL_temp = None
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmrast in rm_rasters:
-        if grass.find_file(name=rmrast, element="cell")["file"]:
-            grass.run_command("g.remove", type="raster", name=rmrast, **kwargs)
+    """Remove temporary rasters and the temporary SQL file"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmrast in rm_rasters:
+            if grass.find_file(name=rmrast, element="cell")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="raster",
+                    name=rmrast,
+                    **kwargs,
+                )
     if treetrunk_SQL_temp:
         grass.try_remove(treetrunk_SQL_temp)
 
 
 def treeheight(list_attr, treecrowns, ndsm):
-    # tree height:
-    # The tree height can be determined via the nDSM
-    # as the highest point of the crown area
+    """Calculate the tree height for each tree crown from an nDSM
+    Args:
+        list_attr (list): list with the names of the columns that already
+            exist in the attribute table of the tree crown map
+        treecrowns (str): the name of the tree crown vector map, which is
+            modified in place
+        ndsm (str): the name of the nDSM raster map
+    Return:
+        None, the columns height_max and height_p95 are added to the
+        attribute table of treecrowns
+    """
     grass.message(_("Calculating tree height..."))
     col_height = "height"
     col_height_perc = f"{col_height}_p95"
@@ -139,8 +166,8 @@ def treeheight(list_attr, treecrowns, ndsm):
         grass.warning(
             _(
                 f"Column {col_height_perc} is already included in vector map "
-                f"{treecrowns} and will be overwritten."
-            )
+                f"{treecrowns} and will be overwritten.",
+            ),
         )
         grass.run_command(
             "v.db.dropcolumn",
@@ -152,8 +179,8 @@ def treeheight(list_attr, treecrowns, ndsm):
         grass.warning(
             _(
                 f"Column {col_height_max} is already included in vector map "
-                f"{treecrowns} and will be overwritten."
-            )
+                f"{treecrowns} and will be overwritten.",
+            ),
         )
         grass.run_command(
             "v.db.dropcolumn",
@@ -182,47 +209,74 @@ def treeheight(list_attr, treecrowns, ndsm):
 
 
 def crownarea(list_attr, treecrowns):
-    # Crown area:
-    # The crown area is the area of the polygon,
-    # identified as the crown of the tree.
+    """Calculate the crown area for each tree crown
+    Args:
+        list_attr (list): list with the names of the columns that already
+            exist in the attribute table of the tree crown map
+        treecrowns (str): the name of the tree crown vector map, which is
+            modified in place
+    Return:
+        None, the column area_sqm is added to the attribute table of
+        treecrowns
+    """
     grass.message(_("Calculating crown area..."))
     col_area = "area_sqm"
     if col_area in list_attr:
         grass.warning(
             _(
                 f"Column {col_area} is already included in vector map "
-                f"{treecrowns} and will be overwritten."
-            )
+                f"{treecrowns} and will be overwritten.",
+            ),
         )
         grass.run_command(
-            "v.db.dropcolumn", map=treecrowns, columns=col_area, quiet=True
+            "v.db.dropcolumn",
+            map=treecrowns,
+            columns=col_area,
+            quiet=True,
         )
     grass.run_command(
-        "v.to.db", map=treecrowns, option="area", columns=col_area, quiet=True
+        "v.to.db",
+        map=treecrowns,
+        option="area",
+        columns=col_area,
+        quiet=True,
     )
     grass.message(_("Crown area was calculated."))
 
 
 def crowndiameter(list_attr, treecrowns):
-    # Crown diameter:
-    # Crown diameter can be determined in two ways:
-    # once as the diameter of a circle,
-    # with the same area as the crown area,
-    # once as the largest extension of the bounding box of the crown area,
-    # if this area deviates strongly from a circular shape.
-    # NOTE: can be extended with other/additional methods for diameter
-    # currently implemented only as diameter of a circle
+    """Calculate the crown diameter for each tree crown as the diameter of a
+    circle of equal area
+    Crown diameter:
+    Crown diameter can be determined in two ways:
+    - once as the diameter of a circle,
+        with the same area as the crown area,
+    - once as the largest extension of the bounding box of the crown area,
+        if this area deviates strongly from a circular shape.
+    NOTE: can be extended with other/additional methods for diameter
+    currently implemented only as diameter of a circle
+    Args:
+        list_attr (list): list with the names of the columns that already
+            exist in the attribute table of the tree crown map
+        treecrowns (str): the name of the tree crown vector map, which is
+            modified in place
+    Return:
+        col_diameter (str): the name of the added column (diameter)
+    """
     grass.message(_("Calculating crown diameter..."))
     col_diameter = "diameter"
     if col_diameter in list_attr:
         grass.warning(
             _(
                 f"Column {col_diameter} is already included in vector map "
-                f"{treecrowns} and will be overwritten."
-            )
+                f"{treecrowns} and will be overwritten.",
+            ),
         )
         grass.run_command(
-            "v.db.dropcolumn", map=treecrowns, columns=col_diameter, quiet=True
+            "v.db.dropcolumn",
+            map=treecrowns,
+            columns=col_diameter,
+            quiet=True,
         )
     grass.run_command(
         "v.to.db",
@@ -243,10 +297,22 @@ def crowndiameter(list_attr, treecrowns):
 
 
 def ndvi_singletree(list_attr, treecrowns, ndvi):
-    # NDVI from color information per single tree:
-    # For each pixel a NDVI value can be calculated from the aerial images.
-    # The NDVI of a single tree results as mean or median value
-    # of all pixels of a crown area (zonal statistics).
+    """Calculate the mean and median NDVI for each tree crown
+    NDVI from color information per single tree:
+    - For each pixel a NDVI value can be calculated from the aerial images.
+    - The NDVI of a single tree results as mean or median value
+        of all pixels of a crown area (zonal statistics).
+    Args:
+        list_attr (list): list with the names of the columns that already
+            exist in the attribute table of the tree crown map
+        treecrowns (str): the name of the tree crown vector map, which is
+            modified in place
+        ndvi (str): the name of the NDVI raster map with values scaled to
+            the range 0 to 255
+    Return:
+        None, the columns ndvi_av and ndvi_med (values between -1 and 1) are
+        added to the attribute table of treecrowns
+    """
     grass.message(_("Calculating NDVI per single tree..."))
     col_ndvi = "ndvi"
     col_ndvi_ave = f"{col_ndvi}_av"
@@ -255,8 +321,8 @@ def ndvi_singletree(list_attr, treecrowns, ndvi):
         grass.warning(
             _(
                 f"Column {col_ndvi_ave} is already included in vector map "
-                f"{treecrowns} and will be overwritten."
-            )
+                f"{treecrowns} and will be overwritten.",
+            ),
         )
         grass.run_command(
             "v.db.dropcolumn",
@@ -268,8 +334,8 @@ def ndvi_singletree(list_attr, treecrowns, ndvi):
         grass.warning(
             _(
                 f"Column {col_ndvi_med} is already included in vector map "
-                f"{treecrowns} and will be overwritten."
-            )
+                f"{treecrowns} and will be overwritten.",
+            ),
         )
         grass.run_command(
             "v.db.dropcolumn",
@@ -290,6 +356,7 @@ def ndvi_singletree(list_attr, treecrowns, ndvi):
     for attr_old, attr_new in zip(
         [f"{col_ndvi}_average", f"{col_ndvi}_median"],
         [col_ndvi_ave, col_ndvi_med],
+        strict=False,
     ):
         grass.run_command(
             "v.db.renamecolumn",
@@ -307,22 +374,33 @@ def ndvi_singletree(list_attr, treecrowns, ndvi):
 
 
 def crownvolume(list_attr, treecrowns, col_diameter):
-    # Crown volume:
-    # Accurate measurement of crown volume requires a true 3D model of the
-    # tree crown. Alternatively, a sphere can be assumed as the crown shape
-    # and the volume can be calculated using the known diameter.
-    # The crown volume can be calculated slightly differently depending on
-    # the tree species (distinguishing deciduous and coniferous trees).
-    # NOTE: can be extended to include other methodologies.
-    # (e.g. distinction deciduous and coniferous tree).
+    """Calculate the crown volume for each tree crown assuming a spherical shape
+    Crown volume:
+    - Accurate measurement of crown volume requires a true 3D model of the
+        tree crown. Alternatively, a sphere can be assumed as the crown shape
+        and the volume can be calculated using the known diameter.
+    - The crown volume can be calculated slightly differently depending on
+        the tree species (distinguishing deciduous and coniferous trees).
+    NOTE: can be extended to include other methodologies.
+        (e.g. distinction deciduous and coniferous tree).
+    Args:
+        list_attr (list): list with the names of the columns that already
+            exist in the attribute table of the tree crown map
+        treecrowns (str): the name of the tree crown vector map, which is
+            modified in place
+        col_diameter (str): the name of the column with the crown diameter
+    Return:
+        None, the column volume is added to the attribute table of
+        treecrowns
+    """
     grass.message(_("Calculating crown volume..."))
     col_volume = "volume"
     if col_volume in list_attr:
         grass.warning(
             _(
                 f"Column {col_volume} is already included in vector "
-                f"map {treecrowns} and will be overwritten."
-            )
+                f"map {treecrowns} and will be overwritten.",
+            ),
         )
     else:
         grass.run_command(
@@ -344,14 +422,28 @@ def crownvolume(list_attr, treecrowns, col_diameter):
 
 
 def treetrunk(list_attr, treecrowns, name_center_map):
-    # Tree trunk position:
-    # aerial photographs and normalized digital object models derived from them
-    # cannot depict the trunk itself,
-    # as it is obscured by the canopy when viewed from above.
-    # The trunk position can be calculated from the tree canopy area
-    # with the center of mass or the centroid.
-    # Alternatively, the highest point of the tree canopy area
-    # can be used as an estimate of the trunk position.
+    """Estimate the tree trunk position for each tree crown
+    Tree trunk position:
+    - aerial photographs and normalized digital object models derived from them
+        cannot depict the trunk itself,
+        as it is obscured by the canopy when viewed from above.
+    - The trunk position can be calculated from the tree canopy area
+        with the center of mass or the centroid.
+    - Alternatively, the highest point of the tree canopy area
+        can be used as an estimate of the trunk position.
+    Args:
+        list_attr (list): list with the names of the columns that already
+            exist in the attribute table of the tree crown map
+        treecrowns (str): the name of the tree crown vector map, which is
+            modified in place
+        name_center_map (str): the name of the output vector map with the
+            center of mass points of the tree crowns
+    Return:
+        None, the columns pos_rand_x, pos_rand_y (centroid) and pos_mass_x,
+        pos_mass_y (center of mass) are added to the attribute table of
+        treecrowns
+    """
+    global treetrunk_SQL_temp
     grass.message(_("Calculating tree trunk position..."))
     # Centroid as tree trunk position
     # Created with Vect_get_point_in_area which gets the point inside area and
@@ -361,8 +453,8 @@ def treetrunk(list_attr, treecrowns, name_center_map):
         grass.warning(
             _(
                 f"Column {col_sp_cent}_x is already included in vector map "
-                f"{treecrowns} and will be overwritten."
-            )
+                f"{treecrowns} and will be overwritten.",
+            ),
         )
         grass.run_command(
             "v.db.dropcolumn",
@@ -374,8 +466,8 @@ def treetrunk(list_attr, treecrowns, name_center_map):
         grass.warning(
             _(
                 f"Column {col_sp_cent}_y is already included in vector map "
-                f"{treecrowns} and will be overwritten."
-            )
+                f"{treecrowns} and will be overwritten.",
+            ),
         )
         grass.run_command(
             "v.db.dropcolumn",
@@ -401,7 +493,7 @@ def treetrunk(list_attr, treecrowns, name_center_map):
             type="area",
             acenter="mean",
             quiet=True,
-        ).keys()
+        ).keys(),
     )
     # -> once exported to vector map for further calculations
     grass.parse_command(
@@ -417,8 +509,8 @@ def treetrunk(list_attr, treecrowns, name_center_map):
         grass.warning(
             _(
                 f"Column {col_sp_mean} is already included in vector "
-                f"map {treecrowns} and will be overwritten."
-            )
+                f"map {treecrowns} and will be overwritten.",
+            ),
         )
     else:
         grass.run_command(
@@ -432,7 +524,10 @@ def treetrunk(list_attr, treecrowns, name_center_map):
         )
     # Create SQL file:
     treetrunk_SQL_temp = grass.tempfile()
-    with open(treetrunk_SQL_temp, "w") as sql_file:
+    with pathlib.Path(treetrunk_SQL_temp).open(
+        "w",
+        encoding="utf-8",
+    ) as sql_file:
         for el in v_centerpoints_mean:
             el_cat = el.split("|")[-1]
             el_x = el.split("|")[0]
@@ -447,21 +542,39 @@ def treetrunk(list_attr, treecrowns, name_center_map):
 
 
 def dist_to_parcel(
-    list_attr, treecrowns, treecenter, parcels, distance_parcel
+    list_attr,
+    treecrowns,
+    treecenter,
+    parcels,
+    distance_parcel,
 ):
-    # Distance to parcel (Flurstück) as line object:
-    # The location of the parcels can be obtained from ALKIS as polygons and
-    # reduced to only lines with v.to.lines.
-    # For each tree or tree crown, the distance to the nearest
-    # (minimized direct distance) parcel can be calculated.
+    """Calculate the distance of each tree to the nearest parcel border
+    Distance to parcel (Flurstück) as line object:
+    - The location of the parcels can be obtained from ALKIS as polygons and
+        reduced to only lines with v.to.lines.
+    - For each tree or tree crown, the distance to the nearest
+        (minimized direct distance) parcel can be calculated.
+    Args:
+        list_attr (list): list with the names of the columns that already
+            exist in the attribute table of the tree crown map
+        treecrowns (str): the name of the tree crown vector map, which is
+            modified in place
+        treecenter (str): the name of the vector map with the tree center
+            points (e.g. center of mass), which is modified in place
+        parcels (str): the name of the vector map with the parcel borders
+            as lines (e.g. from ALKIS polygons converted with v.to.lines)
+        distance_parcel (float): the maximum distance in map units up to
+            which parcel borders are searched; if empty, no limit is used
+    Return:
+        None, the column dist_par is added to the attribute tables of
+        treecenter and treecrowns
+    """
     grass.message(_("Calculating distance to nearest parcel border..."))
     col_dist_parcel = "dist_par"
     if col_dist_parcel in list_attr:
         grass.warning(
-            (
-                f"Column {col_dist_parcel} is already included in vector "
-                f"map {treecrowns} and will be overwritten."
-            )
+            f"Column {col_dist_parcel} is already included in vector "
+            f"map {treecrowns} and will be overwritten.",
         )
         grass.run_command(
             "v.db.dropcolumn",
@@ -470,10 +583,8 @@ def dist_to_parcel(
             quiet=True,
         )
         grass.warning(
-            (
-                f"Column {col_dist_parcel} is already included in vector "
-                f"map {treecenter} and will be overwritten."
-            )
+            f"Column {col_dist_parcel} is already included in vector "
+            f"map {treecenter} and will be overwritten.",
         )
         grass.run_command(
             "v.db.dropcolumn",
@@ -521,22 +632,41 @@ def dist_to_parcel(
 
 
 def dist_center_to_building(
-    list_attr, treecrowns, treecenter, buildings, distance_buildings
+    list_attr,
+    treecrowns,
+    treecenter,
+    buildings,
+    distance_buildings,
 ):
-    # Distance to building from treetrunk:
-    # The location of the buildings can be obtained from ALKIS as polygons
-    # For each tree, the distance to the nearest
-    # (minimized direct distance) building can be calculated.
+    """Calculate the distance of each tree trunk position to the nearest
+    building
+    Distance to building from treetrunk:
+    - The location of the buildings can be obtained from ALKIS as polygons
+    - For each tree, the distance to the nearest
+        (minimized direct distance) building can be calculated.
+    Args:
+        list_attr (list): list with the names of the columns that already
+            exist in the attribute table of the tree crown map
+        treecrowns (str): the name of the tree crown vector map, which is
+            modified in place
+        treecenter (str): the name of the vector map with the tree center
+            points (e.g. center of mass), which is modified in place
+        buildings (str): the name of the building vector map (e.g. ALKIS
+            building polygons)
+        distance_buildings (float): the maximum distance in map units up to
+            which buildings are searched; if empty, no limit is used
+    Return:
+        None, the column dist_cbu is added to the attribute tables of
+        treecenter and treecrowns
+    """
     grass.message(
-        _("Calculating distance from treetrunk to nearest building...")
+        _("Calculating distance from treetrunk to nearest building..."),
     )
     col_dist_build = "dist_cbu"
     if col_dist_build in list_attr:
         grass.warning(
-            (
-                f"Column {col_dist_build} is already included in vector "
-                f"map {treecrowns} and will be overwritten."
-            )
+            f"Column {col_dist_build} is already included in vector "
+            f"map {treecrowns} and will be overwritten.",
         )
         grass.run_command(
             "v.db.dropcolumn",
@@ -545,10 +675,8 @@ def dist_center_to_building(
             quiet=True,
         )
         grass.warning(
-            (
-                f"Column {col_dist_build} is already included in vector "
-                f"map {treecenter} and will be overwritten."
-            )
+            f"Column {col_dist_build} is already included in vector "
+            f"map {treecenter} and will be overwritten.",
         )
         grass.run_command(
             "v.db.dropcolumn",
@@ -593,20 +721,34 @@ def dist_center_to_building(
     }
     grass.run_command("v.distance", **param)
     grass.message(
-        _("Distance from treetrunk to nearest building was calculated.")
+        _("Distance from treetrunk to nearest building was calculated."),
     )
 
 
 def dist_to_building(list_attr, treecrowns, buildings, distance_building):
-    # Distance to buildings:
-    # The location of buildings can be obtained from ALKIS or OSM data.
-    # For each tree crown, the distance to the nearest
-    # (minimized direct distance) building can be calculated.
+    """Calculate the distance of each tree crown to the nearest building
+    Distance to buildings:
+    - The location of buildings can be obtained from ALKIS or OSM data.
+    - For each tree crown, the distance to the nearest
+        (minimized direct distance) building can be calculated.
+    Args:
+        list_attr (list): list with the names of the columns that already
+            exist in the attribute table of the tree crown map
+        treecrowns (str): the name of the tree crown vector map, which is
+            modified in place
+        buildings (str): the name of the building vector map (e.g. from
+            ALKIS or OSM data)
+        distance_building (float): the maximum distance in map units up to
+            which buildings are searched; if empty, no limit is used
+    Return:
+        None, the column dist_bu is added to the attribute table of
+        treecrowns
+    """
     grass.message(_("Calculating distance to nearest building..."))
     # NOTE: in case of intersection of treecrowns and buildings,
     #       the distance is set to zero (v.distance)
     # Note to "from"-argument of v.distance:
-    #   from is a Python "​keyword". This means that the Python parser
+    #   from is a Python "keyword". This means that the Python parser
     #   does not allow them to be used as identifier names (functions, classes,
     #   variables, parameters etc).
     #   If memory serves, when a module argument/option is a Python keyword,
@@ -617,8 +759,8 @@ def dist_to_building(list_attr, treecrowns, buildings, distance_building):
         grass.warning(
             _(
                 f"Column {col_dist_buildings} is already included in vector "
-                f"map {treecrowns} and will be overwritten."
-            )
+                f"map {treecrowns} and will be overwritten.",
+            ),
         )
         grass.run_command(
             "v.db.dropcolumn",
@@ -647,11 +789,27 @@ def dist_to_building(list_attr, treecrowns, buildings, distance_building):
 
 
 def dist_to_tree(
-    list_attr, treecrowns, treecrowns_complete, pid, distance_tree
+    list_attr,
+    treecrowns,
+    treecrowns_complete,
+    pid,
+    distance_tree,
 ):
-    # Distance to nearest tree:
-    # For given crown areas, the distance to the nearest other crown area
-    # can be determined for each crown area.
+    """Calculate the distance of each tree crown to the nearest other tree crown
+    Args:
+        list_attr (list): list with the names of the columns that already
+            exist in the attribute table of the tree crown map
+        treecrowns (str): the name of the tree crown vector map (subset), which
+            is modified in place
+        treecrowns_complete (str): the name of the complete tree crown vector
+            map, used to make sure all neighbouring trees are considered
+        pid (int): the process ID, used for the names of the temporary rasters
+        distance_tree (float): the maximum distance in meters up to which
+            neighbouring trees are searched
+    Return:
+        None, the column dist_tree is added to the attribute table of
+        treecrowns
+    """
     grass.message(_("Calculating distance to nearest tree..."))
     # set region to tree-subset with buffer, to ensure
     # all neighbouring trees (within buffer) are rasterized in the next step
@@ -683,8 +841,11 @@ def dist_to_tree(
         int(val)
         for val in list(
             grass.parse_command(
-                "v.db.select", map=treecrowns, columns="cat", flags="c"
-            ).keys()
+                "v.db.select",
+                map=treecrowns,
+                columns="cat",
+                flags="c",
+            ).keys(),
         )
     ]
     treecrowns_complete_cat = [
@@ -695,7 +856,7 @@ def dist_to_tree(
                 map=treecrowns_complete,
                 columns="cat",
                 flags="c",
-            ).keys()
+            ).keys(),
         )
     ]
     col_dist_trees = "dist_tree"
@@ -703,8 +864,8 @@ def dist_to_tree(
         grass.warning(
             _(
                 f"Column {col_dist_trees} is already included in vector "
-                f"map {treecrowns} and will be overwritten."
-            )
+                f"map {treecrowns} and will be overwritten.",
+            ),
         )
         grass.run_command(
             "v.db.dropcolumn",
@@ -719,7 +880,7 @@ def dist_to_tree(
         quiet=True,
     )
     grass.message(
-        _(f"Calculating distance for {len(treecrowns_cat)} trees...")
+        _(f"Calculating distance for {len(treecrowns_cat)} trees..."),
     )
     for cat in treecrowns_cat:
         # create two maps for each cat-value:
@@ -728,7 +889,8 @@ def dist_to_tree(
         # then calculate this with r.distance min distance
         map_cat_only = f"map_cat_{cat}_only_{pid}"
         rm_rasters.insert(
-            0, map_cat_only
+            0,
+            map_cat_only,
         )  # insert instead of append to rm_rasters, because they
         # have to be deleted before base map treecrowns_rast in cleanup
         rules_cat_only = f"{cat}={cat}"
@@ -765,13 +927,15 @@ def dist_to_tree(
             quiet=True,
         )
         try:
-            rdist_out = list(
-                grass.parse_command(
-                    "r.distance",
-                    map=f"{map_cat_only},{map_all_but_cat}",
-                    quiet=True,
-                ).keys()
-            )[0]
+            rdist_out = next(
+                iter(
+                    grass.parse_command(
+                        "r.distance",
+                        map=f"{map_cat_only},{map_all_but_cat}",
+                        quiet=True,
+                    ).keys(),
+                ),
+            )
             # Subtract resolution so that adjacent trees have distance 0;
             # distance is then no longer from cell center to cell center
             # (this is how distance is defined for r.distance),
@@ -782,13 +946,16 @@ def dist_to_tree(
         except IndexError:
             rdist_dist = "NULL"
         # remove temporary maps already here, to avoid filling up the mapset
-        nuldev = open(os.devnull, "w")
-        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-        for rmrast in [map_cat_only, map_all_but_cat]:
-            if grass.find_file(name=rmrast, element="cell")["file"]:
-                grass.run_command(
-                    "g.remove", type="raster", name=rmrast, **kwargs
-                )
+        with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+            kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+            for rmrast in [map_cat_only, map_all_but_cat]:
+                if grass.find_file(name=rmrast, element="cell")["file"]:
+                    grass.run_command(
+                        "g.remove",
+                        type="raster",
+                        name=rmrast,
+                        **kwargs,
+                    )
         # Set region back, for next iteration
         grass.run_command("g.region", vector=treecrowns)
         grass.run_command(
@@ -803,8 +970,7 @@ def dist_to_tree(
 
 
 def main():
-    global rm_rasters, treetrunk_SQL_temp
-
+    """Main function of v.trees.param.worker"""
     pid = os.getpid()
 
     treecrowns = options["treecrowns"]
@@ -820,23 +986,11 @@ def main():
     memory = int(options["memory"])
     new_mapset = options["new_mapset"]
 
-    path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
-    if path is None:
-        grass.fatal("Unable to find the analyse trees library directory.")
-    sys.path.append(path)
-    try:
-        from analyse_trees_lib import (
-            freeRAM,
-            switch_to_new_mapset,
-        )
-    except Exception:
-        grass.fatal("analyse_trees_lib missing.")
-
     # Test memory settings
     free_ram = freeRAM("MB", 100)
     if free_ram < memory:
         grass.warning(
-            "Using %d MB but only %d MB RAM available." % (memory, free_ram)
+            f"Using {memory} MB but only {free_ram:.0f} MB RAM available.",
         )
 
     # switch to another mapset for parallel postprocessing
@@ -870,7 +1024,8 @@ def main():
     # need vector map in current mapset, for some GRASS modules
     # (e.g. v.rast.stats)
     grass.run_command(
-        "g.copy", vector=f"{treecrowns}@{old_mapset},{treecrowns}"
+        "g.copy",
+        vector=f"{treecrowns}@{old_mapset},{treecrowns}",
     )
 
     # set correct extension
@@ -880,7 +1035,7 @@ def main():
     list_attr = [
         el.split("|")[1]
         for el in list(
-            grass.parse_command("v.info", map=treecrowns, flags="c").keys()
+            grass.parse_command("v.info", map=treecrowns, flags="c").keys(),
         )
     ]
 
@@ -906,22 +1061,34 @@ def main():
         dist_to_building(list_attr, treecrowns, buildings, distance_building)
     if not treeparamset or "dist_cent_building" in treeparamset:
         dist_center_to_building(
-            list_attr, treecrowns, treetrunkpoint, buildings, distance_building
+            list_attr,
+            treecrowns,
+            treetrunkpoint,
+            buildings,
+            distance_building,
         )
     if not treeparamset or "dist_parcel" in treeparamset:
         dist_to_parcel(
-            list_attr, treecrowns, treetrunkpoint, parcels, distance_parcel
+            list_attr,
+            treecrowns,
+            treetrunkpoint,
+            parcels,
+            distance_parcel,
         )
     if not treeparamset or "dist_tree" in treeparamset:
         dist_to_tree(
-            list_attr, treecrowns, treecrowns_complete, pid, distance_tree
+            list_attr,
+            treecrowns,
+            treecrowns_complete,
+            pid,
+            distance_tree,
         )
 
     # set GISRC to original gisrc and delete newgisrc
     os.environ["GISRC"] = gisrc
     grass.utils.try_remove(newgisrc)
     grass.message(
-        _(f"Calculation of tree parameter for subset {treecrowns} DONE")
+        _(f"Calculation of tree parameter for subset {treecrowns} DONE"),
     )
 
 

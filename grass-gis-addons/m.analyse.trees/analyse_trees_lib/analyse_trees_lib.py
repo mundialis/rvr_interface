@@ -18,10 +18,11 @@
 
 import os
 import shutil
-
-import grass.script as grass
+import pathlib
 import multiprocessing as mp
 import psutil
+
+import grass.script as grass
 
 
 def freeRAM(unit, percent=100):
@@ -33,7 +34,7 @@ def freeRAM(unit, percent=100):
                       RAM memory and free swap space
                       default 100%
     Returns:
-        memory_MB_percent/memory_GB_percent(int): percent of the the available
+        memory_mb_percent/memory_gb_percent(int): percent of the the available
                                                   memory and free swap in MB or
                                                   GB
 
@@ -41,17 +42,17 @@ def freeRAM(unit, percent=100):
     # use psutil cause of alpine busybox free version for RAM/SWAP usage
     mem_available = psutil.virtual_memory().available
     swap_free = psutil.swap_memory().free
-    memory_GB = (mem_available + swap_free) / 1024.0**3
-    memory_MB = (mem_available + swap_free) / 1024.0**2
+    memory_gb = (mem_available + swap_free) / 1024.0**3
+    memory_mb = (mem_available + swap_free) / 1024.0**2
 
     if unit == "MB":
-        memory_MB_percent = memory_MB * percent / 100.0
-        return int(round(memory_MB_percent))
-    elif unit == "GB":
-        memory_GB_percent = memory_GB * percent / 100.0
-        return int(round(memory_GB_percent))
-    else:
-        grass.fatal("Memory unit %s not supported" % unit)
+        memory_mb_percent = memory_mb * percent / 100.0
+        return round(memory_mb_percent)
+    if unit == "GB":
+        memory_gb_percent = memory_gb * percent / 100.0
+        return round(memory_gb_percent)
+    grass.fatal(f"Memory unit {unit} not supported")
+    return None
 
 
 def get_free_ram(unit, percent=100):
@@ -61,24 +62,24 @@ def get_free_ram(unit, percent=100):
         percent(int): number of percent which should be used of the free RAM
                       default 100%
     Returns:
-        memory_MB_percent/memory_GB_percent(int): percent of the free RAM in
+        memory_mb_percent/memory_gb_percent(int): percent of the free RAM in
                                                   MB or GB
 
     """
     # use psutil cause of alpine busybox free version for RAM/SWAP usage
     mem_available = psutil.virtual_memory().available
     swap_free = psutil.swap_memory().free
-    memory_GB = (mem_available + swap_free) / 1024.0**3
-    memory_MB = (mem_available + swap_free) / 1024.0**2
+    memory_gb = (mem_available + swap_free) / 1024.0**3
+    memory_mb = (mem_available + swap_free) / 1024.0**2
 
     if unit == "MB":
-        memory_MB_percent = memory_MB * percent / 100.0
-        return int(round(memory_MB_percent))
-    elif unit == "GB":
-        memory_GB_percent = memory_GB * percent / 100.0
-        return int(round(memory_GB_percent))
-    else:
-        grass.fatal(_(f"Memory unit <{unit}> not supported"))
+        memory_mb_percent = memory_mb * percent / 100.0
+        return round(memory_mb_percent)
+    if unit == "GB":
+        memory_gb_percent = memory_gb * percent / 100.0
+        return round(memory_gb_percent)
+    grass.fatal(_(f"Memory unit <{unit}> not supported"))
+    return None
 
 
 def switch_to_new_mapset(new_mapset):
@@ -98,39 +99,47 @@ def switch_to_new_mapset(new_mapset):
     location = env["LOCATION_NAME"]
     old_mapset = env["MAPSET"]
 
-    grass.message("New mapset. %s" % new_mapset)
+    grass.message(f"New mapset. {new_mapset}")
     grass.utils.try_rmdir(os.path.join(gisdbase, location, new_mapset))
 
     gisrc = os.environ["GISRC"]
-    newgisrc = "%s_%s" % (gisrc, str(os.getpid()))
+    newgisrc = f"{gisrc}_{os.getpid()!s}"
     grass.try_remove(newgisrc)
     shutil.copyfile(gisrc, newgisrc)
     os.environ["GISRC"] = newgisrc
 
-    grass.message("GISRC: %s" % os.environ["GISRC"])
+    grass.message(f"GISRC: {os.environ['GISRC']}")
     grass.run_command("g.mapset", flags="c", mapset=new_mapset)
 
     # verify that switching of the mapset worked
     cur_mapset = grass.gisenv()["MAPSET"]
     if cur_mapset != new_mapset:
         grass.fatal(
-            "new mapset is %s, but should be %s" % (cur_mapset, new_mapset)
+            f"new mapset is {cur_mapset}, but should be {new_mapset}",
         )
     return gisrc, newgisrc, old_mapset
 
 
 def test_memory(memory_string):
+    """Check the requested memory against the available RAM and cap it if
+    necessary
+    Args:
+        memory_string (str): the requested memory in MB, as given by the
+            memory option
+    Return:
+        memory (int): the requested memory in MB, or the available free RAM in
+            MB if less is available
+    """
     # check memory
     memory = int(memory_string)
     free_ram = get_free_ram("MB", 100)
     if free_ram < memory:
         grass.warning(
-            _(f"Using {memory} MB but only {free_ram} MB RAM available.")
+            _(f"Using {memory} MB but only {free_ram} MB RAM available."),
         )
         grass.warning(_(f"Set used memory to {free_ram} MB."))
         return free_ram
-    else:
-        return memory
+    return memory
 
 
 def verify_mapsets(start_cur_mapset):
@@ -147,13 +156,21 @@ def verify_mapsets(start_cur_mapset):
     cur_mapset = env["MAPSET"]
     if cur_mapset != start_cur_mapset:
         grass.fatal(
-            f"new mapset is {cur_mapset}, but should be {start_cur_mapset}"
+            f"new mapset is {cur_mapset}, but should be {start_cur_mapset}",
         )
-    location_path = os.path.join(gisdbase, location)
-    return location_path
+    return os.path.join(gisdbase, location)
 
 
 def set_nprocs(nprocs):
+    """Validate the requested number of processes and adjust it if necessary
+    Args:
+        nprocs (int): the requested number of processes; -2 uses all available
+            cores minus one, -1 and 0 are invalid and fall back to serial
+            processing
+    Return:
+        nprocs (int): the number of processes to use, at least 1 and at most
+            the number of available CPUs
+    """
     if nprocs == -2:
         nprocs = mp.cpu_count() - 1 if mp.cpu_count() > 1 else 1
     elif nprocs in (-1, 0):
@@ -163,8 +180,8 @@ def set_nprocs(nprocs):
                 "higher. Option <nprocs> will be set to 1 (serial "
                 "processing). \n To use other number of cores, please "
                 "set <nprocs> to 1 or higher. To use all available "
-                "cores -1 do not set the <nprocs> option."
-            )
+                "cores -1 do not set the <nprocs> option.",
+            ),
         )
         nprocs = 1
     else:
@@ -174,8 +191,8 @@ def set_nprocs(nprocs):
             grass.warning(
                 _(
                     f"Using {nprocs} parallel processes "
-                    f"but only {nprocs_real} CPUs available."
-                )
+                    f"but only {nprocs_real} CPUs available.",
+                ),
             )
             nprocs = nprocs_real
 
@@ -188,10 +205,9 @@ def reset_region(region):
         region (str): the name of the saved region which should be set and
                       deleted
     """
-    nulldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nulldev}
-    if region:
-        if grass.find_file(name=region, element="windows")["file"]:
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nulldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nulldev}
+        if region and grass.find_file(name=region, element="windows")["file"]:
             grass.run_command("g.region", region=region)
             grass.run_command("g.remove", type="region", name=region, **kwargs)
 
@@ -216,7 +232,10 @@ def create_grid(tile_size, grid_prefix, area):
     if dist_ns <= float(tile_size) and dist_ew <= float(tile_size):
         grass.run_command("v.in.region", output=grid, quiet=True)
         grass.run_command(
-            "v.db.addtable", map=grid, columns="cat int", quiet=True
+            "v.db.addtable",
+            map=grid,
+            columns="cat int",
+            quiet=True,
         )
     else:
         # set region
@@ -226,7 +245,10 @@ def create_grid(tile_size, grid_prefix, area):
 
         # create grid
         grass.run_command(
-            "v.mkgrid", map=grid, box=f"{tile_size},{tile_size}", quiet=True
+            "v.mkgrid",
+            map=grid,
+            box=f"{tile_size},{tile_size}",
+            quiet=True,
         )
         # reset region
         reset_region(orig_region)
@@ -243,15 +265,19 @@ def create_grid(tile_size, grid_prefix, area):
         grass.fatal(
             _(
                 f"The set region is not overlapping with {area}. "
-                f"Please define another region."
-            )
+                f"Please define another region.",
+            ),
         )
 
     # create list of tiles
     tiles_num_list = list(
         grass.parse_command(
-            "v.db.select", map=grid_name, columns="cat", flags="c", quiet=True
-        ).keys()
+            "v.db.select",
+            map=grid_name,
+            columns="cat",
+            flags="c",
+            quiet=True,
+        ).keys(),
     )
 
     number_tiles = len(tiles_num_list)
@@ -269,11 +295,16 @@ def create_grid(tile_size, grid_prefix, area):
         tiles_list.append(tile_area)
 
     # cleanup
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmv in [grid, grid_name]:
-        if grass.find_file(name=rmv, element="vector")["file"]:
-            grass.run_command("g.remove", type="vector", name=rmv, **kwargs)
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmv in [grid, grid_name]:
+            if grass.find_file(name=rmv, element="vector")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="vector",
+                    name=rmv,
+                    **kwargs,
+                )
 
     return tiles_list, number_tiles
 
@@ -310,7 +341,10 @@ def create_grid_cd(tile_size, vec1, vec2):
         rm_vectors.append(grid)
         grass.run_command("v.in.region", output=grid, quiet=True)
         grass.run_command(
-            "v.db.addtable", map=grid, columns="cat int", quiet=True
+            "v.db.addtable",
+            map=grid,
+            columns="cat int",
+            quiet=True,
         )
     else:
         # set region
@@ -322,7 +356,10 @@ def create_grid_cd(tile_size, vec1, vec2):
         grid = f"grid_{os.getpid()}"
         rm_vectors.append(grid)
         grass.run_command(
-            "v.mkgrid", map=grid, box=f"{tile_size},{tile_size}", quiet=True
+            "v.mkgrid",
+            map=grid,
+            box=f"{tile_size},{tile_size}",
+            quiet=True,
         )
 
         # reset region
@@ -364,15 +401,19 @@ def create_grid_cd(tile_size, vec1, vec2):
         grass.fatal(
             _(
                 f"The set region is not overlapping with {grid_trees}. "
-                "Please define another region."
-            )
+                "Please define another region.",
+            ),
         )
 
     # create list of tiles
     tiles_list = list(
         grass.parse_command(
-            "v.db.select", map=grid_trees, columns="cat", flags="c", quiet=True
-        ).keys()
+            "v.db.select",
+            map=grid_trees,
+            columns="cat",
+            flags="c",
+            quiet=True,
+        ).keys(),
     )
     number_tiles = len(tiles_list)
     grass.message(_(f"Number of tiles is: {number_tiles}"))
@@ -381,7 +422,13 @@ def create_grid_cd(tile_size, vec1, vec2):
 
 
 def create_nearest_pixel_ndvi(
-    ndvi, ndvi_threshold, nearest, nprocs, memory, rm_rasters, output
+    ndvi,
+    ndvi_threshold,
+    nearest,
+    nprocs,
+    memory,
+    rm_rasters,
+    output,
 ):
     """Creates the raster map with nearest tree peaks based on the NDVI
     threshold
@@ -401,11 +448,29 @@ def create_nearest_pixel_ndvi(
     ndvi_neighbors = compute_ndvi_neighbors(ndvi, nprocs, memory, rm_rasters)
 
     grass.mapcalc(
-        f"{output} = if({ndvi_neighbors} < {ndvi_threshold}, null(), {nearest})"
+        f"{output} = if({ndvi_neighbors} < {ndvi_threshold}, null(), ",
+        f"{nearest})",
     )
 
 
 def compute_ndvi_neighbors(ndvi, nprocs, memory, rm_rasters):
+    """Apply a morphological opening to an NDVI raster using r.neighbors
+    Applies a 3x3 minimum filter twice (erosion) followed by a 3x3 maximum
+    filter twice (dilation). This removes small bright structures such as
+    single pixels or thin lines and keeps larger connected areas. The
+    intermediate rasters and the result are added to rm_rasters, so that they
+    are removed during cleanup.
+    Args:
+        ndvi (str): the name of the NDVI raster map (a mapset suffix
+            like @mapset is allowed)
+        nprocs (int): the number of processes for r.neighbors
+        memory (int): the memory in MB for r.neighbors
+        rm_rasters (list): list with the names of rasters to be removed
+            during cleanup; the created rasters are appended to it
+    Return:
+        ndvi_max2 (str): the name of the resulting raster map
+            (<ndvi>_max2, without mapset suffix)
+    """
     ndvi_split = ndvi.split("@")[0]
     grass.run_command(
         "r.neighbors",
@@ -459,7 +524,8 @@ def calculate_nd(band1, band2, output):
     """
     if not grass.find_file(name=output, element="cell")["file"]:
         grass.mapcalc(
-            f"{output} = round(127.5 * (1.0 + float({band1} - {band2}) / float({band1} + {band2})))"
+            f"{output} = round(127.5 * (1.0 + float({band1} - {band2}) / ",
+            f"float({band1} + {band2})))",
         )
     else:
         grass.warning(
@@ -468,6 +534,6 @@ def calculate_nd(band1, band2, output):
                 "If you want to recalculate all existing data use --o "
                 f"and if you only want to recalculate {output}, "
                 "please delete the map first with:\n"
-                f"<g.remove -rf type=raster name={output}>"
-            )
+                f"<g.remove -rf type=raster name={output}>",
+            ),
         )

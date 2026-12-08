@@ -174,8 +174,24 @@
 import atexit
 import os
 import sys
+import pathlib
 import grass.script as grass
 from grass.pygrass.utils import get_lib_path
+
+# import module library
+path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
+if path is None:
+    grass.fatal("Unable to find the analyse trees library directory")
+sys.path.append(path)
+try:
+    from analyse_trees_lib import (
+        calculate_nd,
+        create_nearest_pixel_ndvi,
+        set_nprocs,
+        test_memory,
+    )
+except Exception:
+    grass.fatal("m.analyse.trees library is not installed")
 
 # initialize global vars
 rm_rasters = []
@@ -183,52 +199,56 @@ tmp_mask_old = None
 
 
 def cleanup():
-    nuldev = open(os.devnull, "w")
-    kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
-    for rmrast in rm_rasters:
-        if grass.find_file(name=rmrast, element="cell")["file"]:
-            grass.run_command("g.remove", type="raster", name=rmrast, **kwargs)
+    """Remove temporary raster maps"""
+    with pathlib.Path(os.devnull).open("w", encoding="utf-8") as nuldev:
+        kwargs = {"flags": "f", "quiet": True, "stderr": nuldev}
+        for rmrast in rm_rasters:
+            if grass.find_file(name=rmrast, element="cell")["file"]:
+                grass.run_command(
+                    "g.remove",
+                    type="raster",
+                    name=rmrast,
+                    **kwargs,
+                )
     grass.del_temp_region()
 
 
 def numsamplecheck(number_samples, rastername):
+    """Limit the number of samples to the number of non-null pixels of a raster
+    Args:
+        number_samples (int): the requested number of sample pixels
+        rastername (str): the name of the raster map
+    Return:
+        number_samples (int): the requested number of samples, or the number
+            of non-null pixels of the raster if fewer are available
+    """
     raster_samples = int(
-        grass.parse_command("r.univar", map=rastername, flags="g")["n"]
+        grass.parse_command("r.univar", map=rastername, flags="g")["n"],
     )
     if number_samples > raster_samples:
         grass.warning(
             _(
-                "The chosen number of pixels {} is exceeding the total number of "
-                "non-null pixels in the given rastermap {}. "
-                "The number of pixels will be set to the maximal amount of {}."
-            ).format(number_samples, rastername, raster_samples)
+                f"The chosen number of pixels {number_samples} is exceeding",
+                "the total number of non-null pixels in the given rastermap ",
+                f"{rastername}. The number of pixels will be set to the ",
+                f"maximal amount of {raster_samples}.",
+            ),
         )
         number_samples = raster_samples
     return number_samples
 
 
 def main():
-    global rm_rasters, tmp_mask_old
-
-    path = get_lib_path(modname="m.analyse.trees", libname="analyse_trees_lib")
-    if path is None:
-        grass.fatal("Unable to find the analyse trees library directory")
-    sys.path.append(path)
-    try:
-        from analyse_trees_lib import (
-            calculate_nd,
-            create_nearest_pixel_ndvi,
-            set_nprocs,
-            test_memory,
-        )
-    except Exception:
-        grass.fatal("m.analyse.trees library is not installed")
+    """Main function of r.trees.mltrain"""
+    global tmp_mask_old
 
     grass.message(_("Preparing input data..."))
     if grass.find_file(name="MASK", element="cell")["file"]:
-        tmp_mask_old = "tmp_mask_old_%s" % os.getpid()
+        tmp_mask_old = f"tmp_mask_old_{os.getpid()}"
         grass.run_command(
-            "g.rename", raster="%s,%s" % ("MASK", tmp_mask_old), quiet=True
+            "g.rename",
+            raster=f"MASK,{tmp_mask_old}",
+            quiet=True,
         )
 
     red = options["red_raster"]
@@ -297,12 +317,14 @@ def main():
     # problem areas with high NDVI like shadows on roofs, solar panels
     # trees_object_filt_large = NULL and nearest_pixel_ndvi != NULL
     grass.mapcalc(
-        f"false_trees = if(isnull({nearest_pixel_ndvi}), null(), if(isnull({trees_basemap}), 1, null()))"
+        f"false_trees = if(isnull({nearest_pixel_ndvi}), null(),",
+        f"if(isnull({trees_basemap}), 1, null()))",
     )
 
     # other areas clearly not trees
     grass.mapcalc(
-        f"notrees = if(isnull({nearest_pixel_ndvi}) && isnull({trees_basemap}), 1, null())"
+        f"notrees = if(isnull({nearest_pixel_ndvi}) ",
+        f"&& isnull({trees_basemap}), 1, null())",
     )
     rm_rasters.append("false_trees")
     rm_rasters.append("notrees")
@@ -395,7 +417,7 @@ def main():
     )
 
     grass.message(
-        _("Training of {} model for tree detection finished").format(ml_model)
+        _("Training of {} model for tree detection finished").format(ml_model),
     )
 
 
