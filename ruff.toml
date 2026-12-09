@@ -74,7 +74,6 @@ lint.ignore = [
     "S404",     # subprocess call (needed for GRASS module calls)
     "S405",     # subprocess call (needed for GRASS module calls)
     "S314",     # xml.etree.ElementTree (needed for interface descriptions)
-    "RUF069",   # unnecessary collection call
 ]
 
 [lint.per-file-ignores]
