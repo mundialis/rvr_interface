@@ -178,7 +178,7 @@ def main():
     if number_tiles < nprocs:
         nprocs = number_tiles
     queue = ParallelModuleQueue(nprocs=nprocs)
-    output_list = list()
+    output_list = []
 
     # Loop over tiles_list
     gisenv = grass.gisenv()
@@ -237,7 +237,7 @@ def main():
     # verify that switching back to original mapset worked
     verify_mapsets(start_cur_mapset)
 
-    patch_list = list()
+    patch_list = []
     for worker_output in output_list:
         if grass.find_file(name=worker_output, element="cell")["file"]:
             patch_list.append(worker_output)

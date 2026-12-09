@@ -68,6 +68,13 @@ lint.ignore = [
     "N802",     # Function name should be lowercase
     "N816",     # Variable in global scope should not be mixedCase
     "FBT002",   # Boolean default positional argument in function definition
+    "S101",     # Use of assert detected (essential for GRASS test validation)
+    "S603",     # subprocess call without shell=True (needed for GRASS module calls)
+    "S404",     # subprocess call (needed for GRASS module calls)
+    "S405",     # subprocess call (needed for GRASS module calls)
+    "S314",     # xml.etree.ElementTree (needed for interface descriptions)
 ]
 
 [lint.per-file-ignores]
+"grass-gis-addons/conftest.py" = ["N806"]
+"grass-gis-addons/*/tests/*.py" = ["N806"]

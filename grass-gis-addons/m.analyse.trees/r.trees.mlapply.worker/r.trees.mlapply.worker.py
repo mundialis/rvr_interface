@@ -105,10 +105,10 @@ def main():
 
     # set some common environmental variables, like:
     os.environ.update(
-        dict(
-            GRASS_COMPRESSOR="LZ4",
-            GRASS_MESSAGE_FORMAT="plain",
-        ),
+        {
+            "GRASS_COMPRESSOR": "LZ4",
+            "GRASS_MESSAGE_FORMAT": "plain",
+        },
     )
 
     grass.message(_(f"Applying classification model to region {area}..."))

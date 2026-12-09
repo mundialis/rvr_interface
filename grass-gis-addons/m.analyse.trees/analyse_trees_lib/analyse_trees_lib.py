@@ -331,7 +331,7 @@ def create_grid_cd(tile_size, vec1, vec2):
     dist_ns = abs(region["n"] - region["s"])
     dist_ew = abs(region["w"] - region["e"])
 
-    rm_vectors = list()
+    rm_vectors = []
 
     # create tiles
     grass.message(_("Creating tiles..."))
