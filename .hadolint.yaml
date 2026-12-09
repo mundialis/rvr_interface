@@ -1,4 +1,0 @@
-ignored:
-  - DL3008  # Pin versions in apt get install (base image versions vary)
-  - DL3013  # Pin versions in pip (pinned where known, others follow base image)
-  - DL3059  # Multiple consecutive RUN instructions (intentional for layer caching)
