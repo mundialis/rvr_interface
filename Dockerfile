@@ -77,7 +77,7 @@ RUN grass --tmp-project EPSG:4326 --exec g.extension v.centerpoint -s
 RUN grass --tmp-project EPSG:4326 --exec g.extension r.learn.ml2 -s
 
 # install addons from mundialis
-RUN wget https://github.com/mundialis/v.alkis.buildings.import/archive/refs/tags/${V_ALKIS_BUILDINGS_IMPORT_VERSION}.zip \
+RUN wget -q https://github.com/mundialis/v.alkis.buildings.import/archive/refs/tags/${V_ALKIS_BUILDINGS_IMPORT_VERSION}.zip \
     && grass --tmp-project EPSG:4326 --exec g.extension v.alkis.buildings.import url=${V_ALKIS_BUILDINGS_IMPORT_VERSION}.zip -s \
     && rm ${V_ALKIS_BUILDINGS_IMPORT_VERSION}.zip
 
