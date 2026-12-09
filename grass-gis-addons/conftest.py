@@ -54,7 +54,7 @@ from grass.tools import Tools
 # session PATH by ``gs.setup.init()``, the addons are not.
 _GRASS_ADDON_BASE = os.environ.get(
     "GRASS_ADDON_BASE",
-    pathlib.Path("~/.grass8/addons").expanduser(),
+    str(pathlib.Path("~/.grass8/addons").expanduser()),
 )
 if pathlib.Path(_GRASS_ADDON_BASE).is_dir():
     os.environ["GRASS_ADDON_BASE"] = _GRASS_ADDON_BASE
