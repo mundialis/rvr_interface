@@ -69,7 +69,7 @@
 # % key: ndsm
 # % required: no
 # % label: Name of the NDSM raster
-# % answer: ndsm
+# % answer: ndsm_02
 # % guisection: Input
 # %end
 
