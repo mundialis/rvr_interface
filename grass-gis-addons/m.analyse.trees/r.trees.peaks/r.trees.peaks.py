@@ -36,7 +36,7 @@
 # % key: ndsm
 # % multiple: no
 # % label: Name of the nDSM raster
-# % answer: ndsm
+# % answer: ndsm_02
 # % guisection: Input
 # %end
 

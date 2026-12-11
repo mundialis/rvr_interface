@@ -27,7 +27,7 @@
 # %option G_OPT_R_INPUT
 # % key: ndsm
 # % label: Name of the nDSM raster
-# % answer: ndsm
+# % answer: ndsm_02
 # % guisection: Input
 # %end
 
